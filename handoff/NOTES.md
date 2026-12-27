@@ -11,3 +11,18 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - vmcli MKS sendKeySequence / captureScreenshot drive it; send Enter as a separate newline a second or two after the text.
 - The test system is WinPE: set 'winpe yes' in its BCD. Its final 'SYSTEMROOT (C:\Windows) differs from X:' message means the boot worked.
 - tags: vm, test
+
+### N-003 · 2026-12-27 · wimlib-imagex text output loses Persian names
+- 'dir' prints ? for characters outside the console code page when piped; browse.rs uses wimlib_iterate_dir_tree of libwim-15.dll instead
+- struct DirEntry in browse.rs mirrors wimlib.h 1.14.5; check it when wimlib is updated
+- tags: wimlib
+
+### N-004 · 2026-12-27 · Killing wimlib during append is safe
+- tested: the older backups stay readable and verify passes; wimlib only warns about WRITE_IN_PROGRESS and the next append clears it. The GUI's cancel button relies on this
+- tags: wimlib, gui
+
+### N-005 · 2026-12-27 · Driving the GUI in a test
+- copy target/debug/wimback-gui.exe and wimback.exe next to a wimlib folder (debug has no administrator manifest)
+- set WEBVIEW2_USER_DATA_FOLDER to a temp folder and WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333, then use CDP from node
+- use a made-up image named <COMPUTERNAME>-C.wim. Never send a usb job to a real disk number
+- tags: gui, test

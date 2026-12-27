@@ -2,8 +2,10 @@
 
 use anyhow::{Context, Result, bail};
 use std::ffi::OsStr;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 pub struct Image {
     pub index: u32,
@@ -37,7 +39,7 @@ pub fn run<S: AsRef<OsStr>>(args: &[S]) -> Result<()> {
 }
 
 pub fn images(wim: &Path) -> Result<Vec<Image>> {
-    let out = command(&[OsStr::new("info"), wim.as_os_str()])?.output()?;
+    let out = command(&[OsStr::new("info"), wim.as_os_str()])?.creation_flags(CREATE_NO_WINDOW).output()?;
     if !out.status.success() {
         bail!("cannot read {}:\n{}", wim.display(), String::from_utf8_lossy(&out.stderr));
     }
@@ -67,6 +69,35 @@ fn parse_info(text: &str) -> Result<Vec<Image>> {
         }
     }
     Ok(images)
+}
+
+/// Removes a backup without rewriting the file, which would need as much free space again.
+pub fn delete(wim: &Path, index: u32) -> Result<()> {
+    run(&[OsStr::new("delete"), wim.as_os_str(), index.to_string().as_ref(), "--soft".as_ref()])
+}
+
+pub fn extract(wim: &Path, index: u32, to: &Path, paths: &[String]) -> Result<()> {
+    let mut names = std::collections::HashSet::new();
+    for path in paths {
+        let name = path.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or_default();
+        if name.is_empty() {
+            bail!("choose files or folders, not the whole backup; `restore` does that");
+        }
+        if to.join(name).exists() {
+            bail!("{} already exists; choose another folder", to.join(name).display());
+        }
+        if !names.insert(name.to_lowercase()) {
+            bail!("{name} was chosen from two folders; copy them one after the other to different folders");
+        }
+    }
+    std::fs::create_dir_all(to)?;
+    let index = index.to_string();
+    let mut args = vec![OsStr::new("extract"), wim.as_os_str(), index.as_ref()];
+    args.extend(paths.iter().map(OsStr::new));
+    // Without the old permissions, or files of another user or computer could not be opened.
+    args.extend(["--no-globs", "--no-acls", "--dest-dir"].map(OsStr::new));
+    args.push(to.as_os_str());
+    run(&args)
 }
 
 pub fn contains(wim: &Path, index: u32, path: &str) -> Result<bool> {

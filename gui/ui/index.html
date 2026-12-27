@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-state="late">
+<head>
+  <meta charset="utf-8">
+  <title>wimback</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg hidden>
+    <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-dir" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v6h6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  </svg>
+
+  <header data-tauri-drag-region>
+    <div class="brand" dir="ltr">wimback</div>
+    <nav>
+      <button data-page="home">خانه</button>
+      <button data-page="browse">فایل‌ها</button>
+      <button data-page="schedule">زمان‌بندی</button>
+      <button data-page="usb">فلش نجات</button>
+    </nav>
+    <div id="strip" hidden></div>
+    <div class="window">
+      <button data-window="minimize" aria-label="کوچک کردن"><svg><use href="#i-min"/></svg></button>
+      <button data-window="toggleMaximize" aria-label="بزرگ کردن"><svg><use href="#i-max"/></svg></button>
+      <button data-window="close" class="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button>
+    </div>
+  </header>
+
+  <main>
+    <section id="home">
+      <div class="statement">
+        <div id="percent" hidden></div>
+        <h1 id="headline">در حال خواندن…</h1>
+        <p id="detail"></p>
+        <div id="idle">
+          <p class="plan">
+            از درایو <select id="source" class="pick" dir="ltr" aria-label="درایوی که ذخیره می‌شود"></select>
+            در <button id="to" class="pick"><span></span></button>
+            <span>با نگه‌داشتن <select id="keep" class="pick" aria-label="تعداد نسخه‌ها"></select> نسخه آخر</span>
+          </p>
+          <div class="actions">
+            <button id="backup" class="main">پشتیبان بگیر</button>
+            <button id="verify" class="quiet">بررسی سلامت فایل</button>
+            <button id="compact" class="quiet">آزاد کردن فضای نسخه‌های حذف‌شده</button>
+          </div>
+        </div>
+        <div id="busy" class="actions" hidden>
+          <button id="cancel" class="main">لغو</button>
+        </div>
+      </div>
+      <ol id="layers" aria-label="نسخه‌های پشتیبان"></ol>
+    </section>
+
+    <section id="browse" class="sheet" hidden>
+      <h2>فایل گم‌شده را پس بگیرید</h2>
+      <div class="tools">
+        <select id="version" class="field" aria-label="نسخه پشتیبان"></select>
+        <input id="search" class="field" type="search" placeholder="جست‌وجوی نام در کل این نسخه" aria-label="جست‌وجو">
+      </div>
+      <div id="crumbs"></div>
+      <div id="files"></div>
+      <div id="chosen" class="bar" hidden>
+        <span></span>
+        <button id="unchoose" class="quiet">برداشتن انتخاب</button>
+        <button id="extract" class="main">بازگرداندن به پوشه…</button>
+      </div>
+    </section>
+
+    <section id="schedule" class="sheet" hidden>
+      <div class="scroll">
+        <h2 id="scheduled"></h2>
+        <p class="lead">وقتی وارد ویندوز هستید، پشتیبان خودش گرفته می‌شود. اگر رایانه سر ساعت خاموش باشد، پس از روشن شدن انجام می‌شود.</p>
+        <fieldset id="days" class="days"></fieldset>
+        <label class="time">ساعت <input id="time" class="field" type="text" inputmode="numeric" maxlength="5" dir="ltr" size="5" value="20:00"></label>
+        <div class="actions">
+          <button id="save-schedule" class="main">ذخیره زمان‌بندی</button>
+          <button id="remove-schedule" class="quiet">خاموش کردن</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="usb" class="sheet" hidden>
+      <div class="scroll">
+        <h2>روزی که ویندوز بالا نیاید</h2>
+        <p class="lead">با این فلش رایانه را روشن می‌کنید و کل ویندوز را از پشتیبان برمی‌گردانید. یک فلش خالی وصل کنید؛ همه محتوای آن پاک می‌شود.</p>
+        <fieldset id="sticks"></fieldset>
+        <div id="erase" class="confirm" hidden>
+          <p></p>
+          <div class="tools">
+            <input id="erase-word" class="field" placeholder="پاک شود" aria-label="عبارت تأیید" autocomplete="off">
+            <button id="make-usb" class="main" disabled>پاک کن و فلش را بساز</button>
+          </div>
+        </div>
+        <ol class="steps">
+          <li>دیسک پشتیبان و فلش را وصل کنید و رایانه را از فلش روشن کنید.</li>
+          <li>نسخه پشتیبان و جای بازیابی را انتخاب کنید: یک درایو، یا کل دیسک نو.</li>
+          <li>عبارتی را که می‌خواهد تایپ کنید. تا پیش از آن چیزی عوض نمی‌شود.</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <div id="note" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

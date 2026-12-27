@@ -3,8 +3,22 @@
 پشتیبان کامل از درایو ویندوز (در حالی که ویندوز روشن است) در یک فایل WIM، و بازیابی سریع با فلش WinPE.
 کار اصلی را `wimlib` انجام می‌دهد؛ این برنامه عکس لحظه‌ای، نگه‌داری نسخه‌ها، انتخاب امن مقصد و بوت را مدیریت می‌کند.
 
-پوشه `dist` همه چیز را دارد: `wimback.exe` و پوشه `wimlib`. این دو باید کنار هم بمانند.
-همه دستورها به‌جز `list`، `verify`، `compact` و `disks` پنجره Administrator می‌خواهند.
+پوشه `dist` همه چیز را دارد: `wimback-gui.exe` (پنجره گرافیکی)، `wimback.exe` (خط فرمان) و پوشه `wimlib`. این سه باید
+کنار هم بمانند.
+
+## پنجره گرافیکی
+
+`wimback-gui.exe` را باز کنید (دسترسی Administrator می‌خواهد). رنگ پنجره وضعیت پشتیبان است: سبز یعنی تازه است، کهربایی یعنی
+بیش از ۷ روز گذشته، قرمز یعنی پشتیبانی نیست، دیسکش وصل نیست یا آخرین اجرا ناموفق بوده، و آبی یعنی کاری در حال انجام است.
+
+- **خانه**: گرفتن پشتیبان، بررسی سلامت، و نسخه‌ها به شکل لایه؛ با کلیک روی هر لایه، دیدن فایل‌ها یا حذف آن نسخه.
+- **فایل‌ها**: مرور و جست‌وجوی یک نسخه و بازگرداندن فایل یا پوشه به جایی دیگر. فایل موجود رونویسی نمی‌شود.
+- **زمان‌بندی**: هر روز یا یک روز هفته. اگر رایانه سر ساعت خاموش باشد، پس از روشن شدن اجرا می‌شود.
+- **فلش نجات**: ساخت فلش بازیابی.
+
+بازیابی کل ویندوز در پنجره نیست و فقط از فلش (یا دستور `restore`) انجام می‌شود، چون ویندوز روشن را نمی‌شود جایگزین کرد.
+
+همه دستورهای زیر به‌جز `list`، `verify`، `extract`، `delete`، `compact` و `disks` پنجره Administrator می‌خواهند.
 
 ## کار روزمره
 
@@ -13,7 +27,10 @@
 .\wimback.exe schedule --to E:\Backup --time 20:00 --day FRI
 .\wimback.exe list E:\Backup\PC-C.wim
 .\wimback.exe verify E:\Backup\PC-C.wim
+.\wimback.exe extract E:\Backup\PC-C.wim --index 2 --to D:\Restored \Users\me\Documents
+.\wimback.exe delete E:\Backup\PC-C.wim --index 1
 .\wimback.exe compact E:\Backup\PC-C.wim
+.\wimback.exe unschedule
 ```
 
 - همه نسخه‌ها در یک فایل‌اند و داده تکراری یک بار ذخیره می‌شود. پیش‌فرض، سه نسخه آخر می‌ماند (`--keep`).
@@ -56,8 +73,8 @@
 ## ساخت و آزمایش
 
 ```powershell
-cargo build --release
-Copy-Item target\release\wimback.exe dist
+cargo build --release --workspace
+Copy-Item target\release\wimback.exe, target\release\wimback-gui.exe dist
 powershell -ExecutionPolicy Bypass -File test\e2e.ps1 -Work C:\Temp\wbtest
 ```
 

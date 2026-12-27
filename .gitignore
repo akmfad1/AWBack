@@ -1,2 +1,3 @@
 /target/
-/dist/wimback.exe
+/dist/*.exe
+/gui/gen/

@@ -1,9 +1,12 @@
-use crate::{BackupArgs, disk, drive_of, tool, wim};
+use crate::{BackupArgs, Day, disk, drive_of, tool, wim};
 use anyhow::{Context, Result, bail};
 use std::ffi::OsStr;
 use std::io::Write;
-use std::path::Path;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// Fast LZX: close to the size of the default level in much less time.
 const COMPRESS: &str = "--compress=LZX:20";
@@ -22,9 +25,14 @@ pub fn backup(args: &BackupArgs) -> Result<()> {
     result
 }
 
+/// The image file that holds the backups of a drive of this computer.
+pub fn image_path(to: &Path, source: char) -> Result<PathBuf> {
+    Ok(to.join(format!("{}-{source}.wim", std::env::var("COMPUTERNAME")?)))
+}
+
 fn create(args: &BackupArgs) -> Result<()> {
     let computer = std::env::var("COMPUTERNAME")?;
-    let image = args.to.join(format!("{computer}-{}.wim", args.source));
+    let image = image_path(&args.to, args.source)?;
     let source = format!(r"{}:\", args.source);
     let name = now();
     let description = format!("{}: of {computer}", args.source);
@@ -51,7 +59,7 @@ fn create(args: &BackupArgs) -> Result<()> {
 
     // Old backups go only after the new one is known to be good.
     for _ in args.keep as usize..wim::images(&image)?.len() {
-        wim::run(&[OsStr::new("delete"), image.as_os_str(), "1".as_ref(), "--soft".as_ref()])?;
+        wim::delete(&image, 1)?;
     }
     println!("Backup {name} is in {}", image.display());
     Ok(())
@@ -85,30 +93,106 @@ fn check_destination(args: &BackupArgs) -> Result<()> {
     Ok(())
 }
 
-pub fn schedule(args: &BackupArgs, time: &str, day: Option<&str>) -> Result<()> {
+fn task_name(source: char) -> String {
+    format!("wimback {source}")
+}
+
+/// The task is made from XML because the plain `schtasks` options cannot ask for a missed run to be
+/// made up later, stop on battery power and limit the command line to 261 characters.
+pub fn schedule(args: &BackupArgs, time: &str, day: Option<Day>) -> Result<()> {
     check_destination(args)?;
-    let exe = std::env::current_exe()?;
-    let to = std::path::absolute(&args.to)?;
-    let mut run = format!(
-        "\"{}\" backup --source {} --keep {} --to \"{}\"",
-        exe.display(), args.source, args.keep, to.display().to_string().trim_end_matches('\\')
-    );
-    if args.no_verify {
-        run.push_str(" --no-verify");
-    }
-    let task = format!("wimback {}", args.source);
-    let mut cmd = vec!["/Create", "/F", "/RL", "HIGHEST", "/TN", &task, "/ST", time, "/TR", &run];
-    match day {
-        Some(day) => cmd.extend(["/SC", "WEEKLY", "/D", day]),
-        None => cmd.extend(["/SC", "DAILY"]),
-    }
-    tool("schtasks", &cmd).context("the task was not created")?;
+    let xml = task_xml(args, time, day)?;
+    let file = std::env::temp_dir().join(format!("wimback-{}.xml", std::process::id()));
+    std::fs::write(&file, xml.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())?;
+    let task = task_name(args.source);
+    let result = tool("schtasks", &["/Create", "/F", "/TN", &task, "/XML", &file.to_string_lossy()]);
+    let _ = std::fs::remove_file(&file);
+    result.context("the task was not created")?;
     println!("Task \"{task}\" was created; it runs while you are signed in.");
     Ok(())
+}
+
+fn task_xml(args: &BackupArgs, time: &str, day: Option<Day>) -> Result<String> {
+    let escape = |s: String| s.replace('&', "&amp;").replace('<', "&lt;");
+    let exe = escape(std::env::current_exe()?.display().to_string());
+    let to = std::path::absolute(&args.to)?.display().to_string();
+    let to = escape(to.trim_end_matches('\\').into());
+    let verify = if args.no_verify { " --no-verify" } else { "" };
+    let when = match day {
+        None => "<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>".to_string(),
+        Some(day) => {
+            let name = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day as usize];
+            format!(
+                "<ScheduleByWeek><DaysOfWeek><{name} /></DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>"
+            )
+        }
+    };
+    Ok(format!(
+        "\u{feff}<?xml version=\"1.0\" encoding=\"UTF-16\"?>
+<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">
+  <Triggers><CalendarTrigger><StartBoundary>{today}T{time}:00</StartBoundary>{when}</CalendarTrigger></Triggers>
+  <Principals><Principal id=\"Author\">
+    <LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel>
+  </Principal></Principals>
+  <Settings>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context=\"Author\"><Exec>
+    <Command>{exe}</Command>
+    <Arguments>backup --source {source} --keep {keep} --to \"{to}\"{verify}</Arguments>
+  </Exec></Actions>
+</Task>",
+        today = &now()[..10],
+        source = args.source,
+        keep = args.keep,
+    ))
+}
+
+pub fn unschedule(source: char) -> Result<()> {
+    tool("schtasks", &["/Delete", "/F", "/TN", &task_name(source)])
+}
+
+/// Time, and the English day name unless it is daily, of the task for a drive.
+pub fn scheduled(source: char) -> Result<Option<(String, Option<String>)>> {
+    let out = Command::new("schtasks")
+        .args(["/Query", "/XML", "/TN", &task_name(source)])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()?;
+    if !out.status.success() {
+        return Ok(None);
+    }
+    Ok(parse_task(&String::from_utf8_lossy(&out.stdout)))
+}
+
+fn parse_task(xml: &str) -> Option<(String, Option<String>)> {
+    let after = |tag: &str| xml.split_once(tag).map(|(_, rest)| rest);
+    let time = after("<StartBoundary>")?.split_once('T')?.1.get(..5)?.to_string();
+    let day = after("<DaysOfWeek>").and_then(|rest| {
+        let day = rest.split_once('<')?.1;
+        Some(day.split_once([' ', '/'])?.0.to_string())
+    });
+    Some((time, day))
 }
 
 fn now() -> String {
     let mut t = unsafe { std::mem::zeroed() };
     unsafe { GetLocalTime(&mut t) };
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_time_and_day_are_read_back() {
+        let args = BackupArgs { to: r"E:\A & B\".into(), source: 'C', keep: 3, no_verify: false };
+        let weekly = task_xml(&args, "20:15", Some(Day::Fri)).unwrap();
+        assert_eq!(parse_task(&weekly), Some(("20:15".into(), Some("Friday".into()))));
+        assert!(weekly.contains(r#"--to "E:\A &amp; B"<"#));
+        assert_eq!(parse_task(&task_xml(&args, "03:00", None).unwrap()), Some(("03:00".into(), None)));
+    }
 }
