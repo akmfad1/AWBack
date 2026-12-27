@@ -1,0 +1,34 @@
+<!-- handoff: lang=en format=1 -->
+# wimback — handoff
+
+Shared, model-neutral memory of the work on this project. Any AI agent or person continuing the work starts here.
+
+## Read order (keep it cheap)
+1. This file, then `STATE.md` (current state). That is enough to start.
+2. Look up details only when needed: `python ~/.claude/skills/handoff/handoff.py find <term>` or `show I-012`, or grep `handoff/` for an ID.
+   Do not read ISSUES/DECISIONS/NOTES/log whole.
+3. Project rules: `CLAUDE.md` / `AGENTS.md` / docs listed below.
+
+## Project
+Personal Rust CLI (Windows x64) replacing Acronis True Image: live VSS backup of a drive into one deduplicated WIM file,
+and restore from a WinPE USB disk (one partition, or a whole GPT disk) including boot files. It drives `wimlib-imagex.exe`
+(1.14.5, bundled in `dist/wimlib`), diskpart, bcdboot, reg and schtasks. UEFI/GPT only. Program output is English because
+the WinPE console cannot show Persian. Modules: `main` (CLI), `backup`, `restore`, `media` (USB), `disk` (Win32), `wim` (wimlib).
+
+## Build / test / run
+- Build: `cargo build --release`, then `Copy-Item target\release\wimback.exe dist`. The CRT is linked statically
+  (`.cargo/config.toml`); WinPE needs that.
+- Unit test: `cargo test --release`
+- End to end: `test\e2e.ps1 -Work <folder>`, in a normal elevated window, on its own VHDs only (see N-001).
+  `-Bootable` uses a full WinPE tree and keeps the disks for a VM boot test (about 8 minutes, 11 GB; see N-002).
+- Run: `dist\wimback.exe --help`; `usb` needs the ADK WinPE add-on (installed on this PC).
+
+## Key docs
+- `README.md` (Persian user guide: backup, recovery USB, restore, limits)
+
+## How to update (every session that changes something)
+- Bug found → `add issue`; fixed → `fix I-xxx --how ... --commit ...` (record failed attempts too).
+- Decision taken with the user → `add decision` (why + rejected options).
+- Gotcha that cost time → `add note`.
+- End of work: rewrite `STATE.md` (state, not history), `log --title ...`, `sync`, `check`.
+- Never store secrets (passwords, tokens, keys, connection strings with passwords).

@@ -1,0 +1,20 @@
+# Decisions
+Format: `### D-NNN · date · title`, then decision / why / rejected.
+
+### D-001 · 2026-12-27 · Rust CLI around wimlib-imagex, file-based WIM
+- decision: call the bundled wimlib-imagex.exe; no own image format, no GUI in v1
+- why: little code, opens in 7-Zip, restores to smaller disks
+- rejected: own block engine (own format, mount and restore tools; changed-block tracking needs a signed kernel driver)
+
+### D-002 · 2026-12-27 · Backups read every file; --update-of is not used
+- decision: append without --update-of
+- why: it trusts timestamps, which Windows does not update for files held open (SQL Server); wimlib's docs also call it unreliable on Windows
+- rejected: faster incremental runs that could silently miss changes
+
+### D-003 · 2026-12-27 · Old backups are soft-deleted; compact is manual
+- decision: delete --soft after the new backup is verified; 'compact' rewrites the file on request
+- why: a rewrite needs free space as large as the image; --unsafe-compact is not crash-safe
+
+### D-004 · 2026-12-27 · Restore sets C: in the offline registry and leaves the host's firmware alone
+- decision: write DMIO:ID:+partition GUID to MountedDevices\\DosDevices\C: ; pass /nofirmwaresync to bcdboot outside WinPE
+- why: a new partition has a new GUID and Windows could start with another letter; restoring to a second disk must not change this PC's boot order
