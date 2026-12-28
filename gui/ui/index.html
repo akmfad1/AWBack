@@ -135,11 +135,14 @@
     <section id="settings" class="page" hidden>
       <h1></h1>
       <div class="scroll">
+        <fieldset class="set">
+          <legend>نام این پشتیبان</legend>
+          <input id="set-name" class="field" maxlength="40" autocomplete="off" aria-label="نام این پشتیبان">
+        </fieldset>
         <fieldset id="set-kind" class="set">
           <legend>از چه چیزی</legend>
           <div class="choices"></div>
           <label id="set-drive" class="line">درایو <select class="field" dir="ltr"></select></label>
-          <label class="line">نام این پشتیبان <input id="set-name" class="field" maxlength="40" autocomplete="off"></label>
           <div id="set-folders">
             <ul id="folders"></ul>
             <button id="add-folder" class="quiet">افزودن پوشه…</button>

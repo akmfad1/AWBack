@@ -245,7 +245,7 @@ option::checkmark { display: none; }
 
 /* Settings */
 .set { border: 0; padding: 18px 0; max-width: 760px; min-width: 0; }
-.set + .set { border-top: 1px solid var(--divider); }
+.set:not([hidden]) ~ .set { border-top: 1px solid var(--divider); }
 .set legend { float: right; width: 100%; padding: 0 0 8px; font-weight: 700; font-size: 15px; }
 .set > :not(legend) { clear: both; }
 .choices { display: flex; flex-wrap: wrap; gap: 6px; }

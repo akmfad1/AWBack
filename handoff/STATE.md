@@ -6,9 +6,10 @@ Features after Acronis (menu of each backup, list of exclusions with + and -, so
 rename, move, delete) and the empty start page (D-025) are done, built in `dist`, tested, committed and pushed on `main`.
 
 ## Done recently (2026-12-28)
-- No made-up backup of C: any more: an empty list shows a page with only the button for a new backup (D-025). Tried over CDP 17/17.
+- No made-up backup of C: any more: an empty list shows a page with only the button for a new backup (D-025).
+  The name is the first thing on the page of a new backup. Tried over CDP 20/20.
 - The tabs of a backup are hidden on the two program pages (settings, rescue USB); messages close by themselves (6 s, 60 s with a button), an error
-  with raw text stays. Tried over CDP 18/18. Built into `dist`, committed and pushed (c64612a).
+  with raw text stays. Tried over CDP 18/18.
 - `e2e-folders.ps1` 41/41 (names for drives, move, discard, retry), window test over CDP 27/27 with made-up backups.
 - Recovery window tried in WinPE: one partition, whole disk, stopping during the check, console and restart buttons. `restore` in text is still there.
 - `AWBack iso FILE` and a button on the rescue page (D-017). Its boot was tried in VMware up to the restore question, also with Secure Boot (I-004).
@@ -49,6 +50,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · ac094de 2026-12-28 Update the handoff state for the push · 4 uncommitted
-**Last log entry:** 2026-12-28 12:55 · main@ac094de · Empty start page instead of a proposal for C:
+**Git:** main · 0446b09 2026-12-28 Start with an empty list instead of a proposal for drive C: · 4 uncommitted
+**Last log entry:** 2026-12-28 13:46 · main@0446b09 · Name moved to the top of the page of a new backup
 <!-- auto:end -->
