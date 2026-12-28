@@ -28,17 +28,20 @@ $vhd2 = Join-Path $Work 'other.vhd'
 $task = 'AWBack WbTest'
 $pcLog = "$env:ProgramData\AWBack\AWBack.log"
 Add-Type -Namespace Wb -Name Win -MemberDefinition @'
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr after, string c, string t);
 [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr h, int i);
 '@
-$messageTitle = (-join [char[]](0x67E, 0x6CC, 0x627, 0x645)) + ' AWBack'
-# The message about a failed backup; closes it so that the next check starts without one.
+# The message about a failed backup; closes it so that the next check starts without one. The main window has
+# the same title, but only the message stays on top (style 8).
 function Test-Message {
     foreach ($try in 1..20) {
         Start-Sleep -Milliseconds 500
-        $h = [Wb.Win]::FindWindowW('Tauri Window', $messageTitle)
-        if ($h -ne [IntPtr]::Zero -and [Wb.Win]::IsWindowVisible($h)) { [Wb.Win]::PostMessageW($h, 0x10, 0, 0) | Out-Null; return $true }
+        $h = [IntPtr]::Zero
+        while (($h = [Wb.Win]::FindWindowExW(0, $h, 'Tauri Window', 'AWBack')) -ne [IntPtr]::Zero) {
+            if ([Wb.Win]::IsWindowVisible($h) -and ([Wb.Win]::GetWindowLongW($h, -20) -band 8)) { [Wb.Win]::PostMessageW($h, 0x10, 0, 0) | Out-Null; return $true }
+        }
     }
     return $false
 }

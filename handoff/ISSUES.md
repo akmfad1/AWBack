@@ -28,3 +28,9 @@ Format: `### I-NNN · date · open|fixed · title`, then symptom / cause / tried
 - tried: ISO9660 only, UDF only, the _EX boot file, another sector count in the boot catalogue; all failed the same way
 - tags: iso, winpe
 - fix (2026-12-28): make_iso puts bootmgr.efi of the running Windows (Boot\EFI) on the disc; tried in VMware up to the restore question, with and without Secure Boot
+
+### I-005 · 2026-12-28 · fixed · e2e-folders.ps1 did not see the message window
+- symptom: FAIL 'a message is shown' although the message was on the screen; it stayed open, and 'one message a day is enough' passed for the wrong reason
+- cause: the title became AWBack with the English version (398659e), the test still looked for the Persian one
+- tags: test, gui
+- fix (2026-12-28): the test looks for a visible window AWBack that stays on top; the main window does not. Tried alone with a debug window, not yet in a whole elevated run

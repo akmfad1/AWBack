@@ -11,7 +11,7 @@ README, test. The tools are an optional download (button, or option of the insta
 - English version, language setting, README in two languages with pictures (D-026, N-012). Recovery window tried in WinPE.
 
 ## Next steps
-0. Run the installer `dist\AWBack-setup.exe` once for real; run `e2e-folders.ps1` elevated (new cloud part, never run yet), then connect a real storage and send a small folder backup.
+0. Run the installer `dist\AWBack-setup.exe` once for real; connect a real storage and send a small folder backup.
 1. The folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
    window (tasks hold the full path), and fix the path in the `projects` registry.
 2. User opens `dist\AWBack-gui.exe`; the list of backups made with the old name must still be there.
@@ -24,7 +24,8 @@ Not there yet, on request: runs while nobody is signed in, delay of missed runs,
 several folders, e-mail.
 
 ## Untested / needs the user
-- Cloud: `backup --cloud` as a whole (needs an administrator), a real S3, server or Google Drive, a file of hundreds of GB.
+- `e2e-folders.ps1` on 2026-12-28: 44 of 45, all of the cloud part; the one failure was the test itself, corrected since but not run again.
+- Cloud: a real S3, server or Google Drive, a file of hundreds of GB.
 - English: a recovery USB or ISO made by the program itself (needs an administrator; the ISO of the test was put together by hand), the menu
   next to the clock (only that setting it gives no error), the message of a real failed schedule. `e2e-folders.ps1` was not run again (needs an administrator).
 - `C:\awb-shot` holds a made-up `PC-C.wim` of a test; delete it, or the recovery window lists it.
@@ -48,6 +49,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 398659e 2026-12-28 Add English, chosen in the program settings; README in two languages · 52 uncommitted
-**Last log entry:** 2026-12-28 14:58 · main@398659e · Cloud copy (S3, SFTP, Google Drive), optional tools, installer
+**Git:** main · e7d219d 2026-12-28 Send an encrypted second copy to a cloud; add an installer · 4 uncommitted
+**Last log entry:** 2026-12-28 16:03 · main@e7d219d · Elevated e2e-folders run: 44 of 45; the message check of the test corrected
 <!-- auto:end -->
