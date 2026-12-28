@@ -13,15 +13,15 @@ Shared, model-neutral memory of the work on this project. Any AI agent or person
 Personal Rust CLI (Windows x64) replacing Acronis True Image: live VSS backup of a drive into one deduplicated WIM file,
 and restore from a WinPE USB disk (one partition, or a whole GPT disk) including boot files. It drives `wimlib-imagex.exe`
 (1.14.5, bundled in `dist/wimlib`), diskpart, bcdboot, reg and schtasks. UEFI/GPT only. CLI output is English because
-the WinPE console cannot show Persian. Modules: `lib` (CLI), `backup`, `restore`, `rescue` (Persian window of the recovery disk,
+the WinPE console cannot show Persian. Modules: `lib` (CLI), `backup`, `restore`, `rescue` (window of the recovery disk in Persian or English,
 drawn by `canvas`; `AWBack rescue`), `media` (USB, ISO), `disk` (Win32), `wim`
-(wimlib-imagex), `browse` (file tree through libwim-15.dll). `gui/` is the Persian window (Tauri 2, plain HTML/CSS/JS in
+(wimlib-imagex), `browse` (file tree through libwim-15.dll). `gui/` is the window, Persian by default and English on choice (texts: `gui/ui/lang.js`; Tauri 2, plain HTML/CSS/JS in
 `gui/ui`, no npm): it reads through the library and runs `AWBack.exe` for every long or changing job. WinPE gets only the CLI.
 
 ## Build / test / run
 - Build: `cargo build --release --workspace`, then copy `AWBack.exe` and `AWBack-gui.exe` from `target\release` to `dist`. The CRT is linked statically
   (`.cargo/config.toml`); WinPE needs that.
-- Unit test: `cargo test --lib`
+- Unit test: `cargo test --lib`; texts without a translation: `node test/lang.mjs`
 - GUI without administrator: debug build, copied next to `AWBack.exe` and `wimlib` (see "Driving the GUI in a test" in NOTES).
 - Folders, exclusions, retention, schedule: `test\e2e-folders.ps1 -Work <folder>`, elevated, about 40 s; works inside the Claude app.
 - End to end: `test\e2e.ps1 -Work <folder>`, in a normal elevated window, on its own VHDs only (see N-001).
@@ -29,7 +29,7 @@ drawn by `canvas`; `AWBack rescue`), `media` (USB, ISO), `disk` (Win32), `wim`
 - Run: `dist\AWBack.exe --help`; `usb` needs the ADK WinPE add-on (installed on this PC).
 
 ## Key docs
-- `README.md` (Persian user guide: backup, recovery USB and ISO, restore, limits)
+- `README.md` (Persian user guide: features, backup, recovery USB and ISO, restore, limits) and `README.en.md`, the same in English
 
 ## How to update (every session that changes something)
 - Bug found → `add issue`; fixed → `fix I-xxx --how ... --commit ...` (record failed attempts too).

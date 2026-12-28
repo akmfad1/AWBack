@@ -1,4 +1,4 @@
-use crate::{confirm_erase, disk, drive_of, system_letter, tool, wim};
+use crate::{backup, confirm_erase, disk, drive_of, system_letter, tool, wim};
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::io::Write;
@@ -16,7 +16,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Shell::SHCreateStreamOnFileEx;
 use windows::core::{BSTR, HSTRING};
 
-const STARTNET: &str = "wpeinit\r\n@echo off\r\npath %path%;X:\\AWBack\r\nAWBack rescue || AWBack restore\r\n\
+const STARTNET: &str = "wpeinit\r\n@echo off\r\npath %path%;X:\\AWBack\r\nAWBack rescue{language} || AWBack restore\r\n\
     echo.\r\necho Run \"AWBack restore\" to try again, or \"wpeutil reboot\" to restart.\r\n";
 
 /// Folder of the WinPE add-on.
@@ -145,7 +145,7 @@ fn make_boot_image(winpe: &Path, work: &Path) -> Result<PathBuf> {
     let (boot, startnet) = (work.join("boot.wim"), work.join("startnet.cmd"));
     fs::copy(winpe.join(r"en-us\winpe.wim"), &boot)?;
     add_bitlocker(winpe, &boot, &work.join("mount"))?;
-    fs::write(&startnet, STARTNET)?;
+    fs::write(&startnet, STARTNET.replace("{language}", if backup::english() { " --english" } else { "" }))?;
     add_program(&boot, &startnet)?;
     Ok(boot)
 }

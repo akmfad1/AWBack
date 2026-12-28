@@ -44,9 +44,11 @@ impl Rect {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Align {
-    Right,
+    /// Where a line begins: at the right in Persian.
+    Start,
     Center,
-    /// For paths, keys and messages in English.
+    End,
+    /// At the left in both languages, for the output of a tool.
     Left,
 }
 
@@ -64,13 +66,15 @@ pub struct Canvas {
     bits: *mut u32,
     size: (i32, i32),
     pub scale: f32,
+    /// The window is laid out from right to left; for English everything is drawn at the opposite side.
+    pub mirrored: bool,
     /// Top and bottom of the part that may be drawn on, in pixels.
     clip: (i32, i32),
     fonts: RefCell<HashMap<(i32, bool), HFONT>>,
 }
 
 impl Canvas {
-    pub fn new(target: HDC, width: i32, height: i32, scale: f32) -> Canvas {
+    pub fn new(target: HDC, width: i32, height: i32, scale: f32, mirrored: bool) -> Canvas {
         unsafe {
             let dc = CreateCompatibleDC(target);
             let mut info: BITMAPINFO = std::mem::zeroed();
@@ -82,7 +86,7 @@ impl Canvas {
             assert!(!bits.is_null(), "no memory for the window");
             SelectObject(dc, bitmap);
             SetBkMode(dc, TRANSPARENT as i32);
-            Canvas { dc, bitmap, bits: bits.cast(), size: (width, height), scale, clip: (0, height), fonts: RefCell::default() }
+            Canvas { dc, bitmap, bits: bits.cast(), size: (width, height), scale, mirrored, clip: (0, height), fonts: RefCell::default() }
         }
     }
 
@@ -102,7 +106,7 @@ impl Canvas {
     }
 
     pub fn rect(&self, r: Rect, radius: f32, color: u32) {
-        let k = self.scale;
+        let (k, r) = (self.scale, self.place(r));
         let (x0, y0, x1, y1) = (r.x * k, r.y * k, (r.x + r.w) * k, (r.y + r.h) * k);
         let radius = (radius * k).min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
         self.shape((x0, y0, x1, y1), color, |x, y| {
@@ -112,8 +116,21 @@ impl Canvas {
         });
     }
 
+    /// Where a rectangle of the layout is on the screen.
+    fn place(&self, r: Rect) -> Rect {
+        if self.mirrored { Rect { x: self.size.0 as f32 / self.scale - r.x - r.w, ..r } } else { r }
+    }
+
+    /// A tick over a box.
+    pub fn tick(&self, r: Rect, color: u32) {
+        let r = self.place(r);
+        let at = |x: f32, y: f32| (r.x + r.w * x, r.y + r.h * y);
+        self.line(at(0.28, 0.52), at(0.44, 0.68), 2.6, color);
+        self.line(at(0.44, 0.68), at(0.73, 0.35), 2.6, color);
+    }
+
     /// A line with round ends.
-    pub fn line(&self, from: (f32, f32), to: (f32, f32), width: f32, color: u32) {
+    fn line(&self, from: (f32, f32), to: (f32, f32), width: f32, color: u32) {
         let k = self.scale;
         let (ax, ay, bx, by, r) = (from.0 * k, from.1 * k, to.0 * k, to.1 * k, width * k / 2.0);
         self.shape((ax.min(bx) - r, ay.min(by) - r, ax.max(bx) + r, ay.max(by) + r), color, |x, y| {
@@ -150,16 +167,19 @@ impl Canvas {
     }
 
     fn draw(&self, text: &str, r: &mut RECT, align: Align, flags: u32) {
-        let align = match align {
-            Align::Right => DT_RIGHT | DT_RTLREADING,
-            Align::Center => DT_CENTER | DT_RTLREADING,
-            Align::Left => DT_LEFT,
+        let align = match (align, self.mirrored) {
+            (Align::Start, false) => DT_RIGHT | DT_RTLREADING,
+            (Align::Center, false) => DT_CENTER | DT_RTLREADING,
+            (Align::End, false) => DT_LEFT | DT_RTLREADING,
+            (Align::Center, true) => DT_CENTER,
+            (Align::End, true) => DT_RIGHT,
+            (Align::Start, true) | (Align::Left, _) => DT_LEFT,
         };
         unsafe { DrawTextW(self.dc, wide(text).as_ptr(), -1, r, align | DT_NOPREFIX | flags) };
     }
 
     fn pixels(&self, r: Rect) -> RECT {
-        let k = |v: f32| (v * self.scale).round() as i32;
+        let (k, r) = (|v: f32| (v * self.scale).round() as i32, self.place(r));
         RECT { left: k(r.x), top: k(r.y), right: k(r.x + r.w), bottom: k(r.y + r.h) }
     }
 
@@ -188,7 +208,7 @@ impl Canvas {
     pub fn height(&self, text: &str, width: f32, size: f32) -> f32 {
         self.font(size, false);
         let mut r = self.pixels(Rect::new(0.0, 0.0, width, 0.0));
-        self.draw(text, &mut r, Align::Right, DT_WORDBREAK | DT_EDITCONTROL | DT_CALCRECT);
+        self.draw(text, &mut r, Align::Start, DT_WORDBREAK | DT_EDITCONTROL | DT_CALCRECT);
         r.bottom as f32 / self.scale
     }
 }

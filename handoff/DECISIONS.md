@@ -141,3 +141,10 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - why: the proposal looked like a backup the user had made, and it could not be deleted
 - a stored backup without a destination can only be that old proposal, so it is dropped when the window starts; every plan has a destination, and `plan` is undefined while there is none
 - tags: gui
+
+### D-026 · 2026-12-28 · Persian or English, chosen in the program settings; Persian is the default
+- decision: Persian texts stay where they are used and are the keys of gui/ui/lang.js (tag t in app.js, text nodes in the HTML); the page starts again after a change and keeps the page and an unsaved draft in sessionStorage. The window writes the language to ProgramData\AWBack\language.txt, which failure messages, the tray menu and new recovery disks read; startnet.cmd gets 'AWBack rescue --english'. In rescue.rs each text stands in both languages (t, say!), and canvas.rs mirrors the layout
+- why: the user asked for it; readable Persian code, no library, scheduled runs cannot see the localStorage of the window
+- rejected: keys such as home.title, two sets of pages, switching without a new start of the page (constants with texts), a language button on the recovery disk
+- README.md is Persian with a link to README.en.md; both have to be changed together
+- tags: gui, winpe, language

@@ -1,4 +1,4 @@
-//! The Persian window of the recovery disk: choose a backup, choose where it goes, confirm, watch.
+//! The window of the recovery disk, in Persian or English: choose a backup, choose where it goes, confirm, watch.
 //! Everything works with the arrow keys and Enter alone. The work is done by `AWBack restore`, like in the console.
 
 use crate::backup::FOLDERS;
@@ -13,6 +13,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -190,10 +191,34 @@ struct App {
     reveal: bool,
     hits: Vec<(Rect, usize)>,
     scale: f32,
+    /// Of the window, in units of the design.
+    width: f32,
     started: Instant,
 }
 
 /* ---------- text ---------- */
+
+/// Set once, before the window opens.
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+
+fn english() -> bool {
+    ENGLISH.load(Relaxed)
+}
+
+fn t(persian: &'static str, english_text: &'static str) -> &'static str {
+    if english() { english_text } else { persian }
+}
+
+/// Like `format!`, with the text in Persian and in English.
+macro_rules! say {
+    ($persian:literal, $english:literal $(, $value:expr)*) => {
+        if english() { format!($english $(, $value)*) } else { format!($persian $(, $value)*) }
+    };
+}
+
+fn own_digits(s: &str) -> String {
+    if english() { s.into() } else { persian_digits(s) }
+}
 
 fn persian_digits(s: &str) -> String {
     s.chars().map(|c| c.to_digit(10).and_then(|d| char::from_u32('۰' as u32 + d)).unwrap_or(c)).collect()
@@ -202,29 +227,48 @@ fn persian_digits(s: &str) -> String {
 /// Keeps a path, a drive letter or a name in English in one piece within Persian text. The last mark keeps
 /// a number that follows out of it.
 fn ltr(s: &str) -> String {
-    format!("\u{200e}{s}\u{200e}\u{200f}")
+    if english() { s.into() } else { format!("\u{200e}{s}\u{200e}\u{200f}") }
 }
 
 fn size(bytes: u64) -> String {
     let gb = bytes as f64 / (1u64 << 30) as f64;
     let (value, unit) = match gb {
-        1000.0.. => (gb / 1024.0, "ترابایت"),
-        1.0.. => (gb, "گیگابایت"),
-        _ => (gb * 1024.0, "مگابایت"),
+        1000.0.. => (gb / 1024.0, t("ترابایت", "TB")),
+        1.0.. => (gb, t("گیگابایت", "GB")),
+        _ => (gb * 1024.0, t("مگابایت", "MB")),
     };
     let text = if value < 100.0 { format!("{value:.1}") } else { format!("{value:.0}") };
-    format!("{} {unit}", persian_digits(text.trim_end_matches(".0")).replace('.', "٫"))
+    let text = text.trim_end_matches(".0");
+    if english() { format!("{text} {unit}") } else { format!("{} {unit}", persian_digits(text).replace('.', "٫")) }
 }
 
 /// The name of a backup is its local time, such as "2026-12-27 20:00:01".
-fn persian_time(name: &str) -> Option<String> {
+fn time_text(name: &str) -> String {
+    let text = if english() { english_time(name) } else { persian_time(name) };
+    text.unwrap_or_else(|| ltr(name))
+}
+
+/// Year, month, day, days since 0000-03-01 of the Gregorian calendar (a Wednesday), and the time.
+fn parse_time(name: &str) -> Option<(i64, i64, i64, i64, &str)> {
     let (date, time) = name.split_once(' ')?;
     let mut date = date.splitn(3, '-').map(|n| n.parse::<i64>().ok());
     let (year, month, day) = (date.next()??, date.next()??, date.next()??);
     let time = time.get(..5)?;
-    // Days since 0000-03-01 of the Gregorian calendar, whose year is taken to begin in March.
+    // The year is taken to begin in March.
     let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
     let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 1;
+    Some((year, month, day, days, time))
+}
+
+fn english_time(name: &str) -> Option<String> {
+    let (year, month, day, days, time) = parse_time(name)?;
+    let weekday = ["Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday"][days.rem_euclid(7) as usize];
+    let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    Some(format!("{weekday}, {} {day}, {year}, {time}", months.get(month as usize - 1)?))
+}
+
+fn persian_time(name: &str) -> Option<String> {
+    let (.., days, time) = parse_time(name)?;
     let weekday = ["چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه"][days.rem_euclid(7) as usize];
     // The Persian leap years repeat every 33 years between 1343 and 1472 (1964 to 2093). 1343 began on 1964-03-21.
     let mut left = days - (365 * 1964 + 1964 / 4 - 1964 / 100 + 1964 / 400 + 20);
@@ -248,11 +292,13 @@ fn persian_time(name: &str) -> Option<String> {
 
 fn refusal(error: &anyhow::Error) -> String {
     match error.downcast_ref::<Refusal>() {
-        Some(Refusal::RunningWindows) => "ویندوزی که الان روشن است روی آن است".into(),
-        Some(Refusal::HasImage) => "خود فایل پشتیبان روی آن است".into(),
-        Some(Refusal::NotBasic(_)) => "پارتیشن معمولی یک دیسک GPT نیست".into(),
-        Some(Refusal::NoEfi) => "این دیسک پارتیشن راه‌اندازی (EFI) ندارد؛ کل دیسک را انتخاب کنید".into(),
-        Some(Refusal::TooSmall { needs, .. }) => format!("جا کم است؛ این پشتیبان {} جا می‌خواهد", size(*needs)),
+        Some(Refusal::RunningWindows) => t("ویندوزی که الان روشن است روی آن است", "the running Windows is on it").into(),
+        Some(Refusal::HasImage) => t("خود فایل پشتیبان روی آن است", "the backup file itself is on it").into(),
+        Some(Refusal::NotBasic(_)) => t("پارتیشن معمولی یک دیسک GPT نیست", "not a normal partition of a GPT disk").into(),
+        Some(Refusal::NoEfi) => {
+            t("این دیسک پارتیشن راه‌اندازی (EFI) ندارد؛ کل دیسک را انتخاب کنید", "this disk has no boot partition (EFI); choose the whole disk").into()
+        }
+        Some(Refusal::TooSmall { needs, .. }) => say!("جا کم است؛ این پشتیبان {} جا می‌خواهد", "too small; this backup needs {}", size(*needs)),
         None => ltr(&error.to_string()),
     }
 }
@@ -263,19 +309,19 @@ fn percent(line: &str) -> Option<(u32, String)> {
     let percent = percent.split_once("%)")?.0.parse().ok()?;
     let words: Vec<_> = rest.rsplit_once(": ").map_or(rest, |(_, amounts)| amounts).split(' ').collect();
     let unit = |unit: &str| match unit {
-        "bytes" => "بایت",
-        "KiB" => "کیلوبایت",
-        "MiB" => "مگابایت",
-        "GiB" => "گیگابایت",
-        _ => "ترابایت",
+        "bytes" => t("بایت", "bytes"),
+        "KiB" => t("کیلوبایت", "KB"),
+        "MiB" => t("مگابایت", "MB"),
+        "GiB" => t("گیگابایت", "GB"),
+        _ => t("ترابایت", "TB"),
     };
     let details = match words[..] {
-        [done, from, "of", all, to] if from == to => format!("{done} از {all} {}", unit(to)),
-        [done, from, "of", all, to] => format!("{done} {} از {all} {}", unit(from), unit(to)),
-        [done, "of", all] => format!("{done} از {all} فایل"),
+        [done, from, "of", all, to] if from == to => say!("{done} از {all} {}", "{done} of {all} {}", unit(to)),
+        [done, from, "of", all, to] => say!("{done} {} از {all} {}", "{done} {} of {all} {}", unit(from), unit(to)),
+        [done, "of", all] => say!("{done} از {all} فایل", "{done} of {all} files"),
         _ => String::new(),
     };
-    Some((percent, persian_digits(&details)))
+    Some((percent, own_digits(&details)))
 }
 
 /* ---------- work in the background ---------- */
@@ -307,6 +353,10 @@ fn search() -> Found {
     found
 }
 
+fn windows_is_here() -> &'static str {
+    t("ویندوز این‌جاست", "Windows is here")
+}
+
 fn targets(image: &Path, index: u32, bytes: u64) -> Result<Vec<DiskView>> {
     let is_windows = restore::has_windows(image, index)?;
     let volumes = disk::volumes();
@@ -329,12 +379,16 @@ fn targets(image: &Path, index: u32, bytes: u64) -> Result<Vec<DiskView>> {
                 let all = size(part.map_or(v.size, |p| p.size));
                 Choice {
                     place: Place::Partition(v.letter),
-                    title: if v.label.is_empty() { format!("فقط درایو {letter}") } else { format!("فقط درایو {letter} با نام {}", ltr(&v.label)) },
-                    details: if v.fs.is_empty() { all } else { format!("{all}، {} خالی", size(v.free)) },
+                    title: if v.label.is_empty() {
+                        say!("فقط درایو {letter}", "Only drive {letter}")
+                    } else {
+                        say!("فقط درایو {letter} با نام {}", "Only drive {letter}, named {}", ltr(&v.label))
+                    },
+                    details: if v.fs.is_empty() { all } else { say!("{all}، {} خالی", "{all}, {} free", size(v.free)) },
                     tag: if locked {
-                        "قفل BitLocker"
+                        t("قفل BitLocker", "BitLocker lock")
                     } else if Path::new(&format!(r"{}:\Windows\System32", v.letter)).exists() {
-                        "ویندوز این‌جاست"
+                        windows_is_here()
                     } else {
                         ""
                     },
@@ -344,14 +398,14 @@ fn targets(image: &Path, index: u32, bytes: u64) -> Result<Vec<DiskView>> {
             .collect();
         choices.push(Choice {
             place: Place::Disk(d.number),
-            title: "کل این دیسک".into(),
-            details: "برای دیسک نو؛ همه پارتیشن‌ها پاک و از نو ساخته می‌شوند".into(),
+            title: t("کل این دیسک", "This whole disk").into(),
+            details: t("برای دیسک نو؛ همه پارتیشن‌ها پاک و از نو ساخته می‌شوند", "For a new disk; all partitions are erased and made again").into(),
             tag: "",
             refusal: check(disk::find_disk(d.number).map(Target::WholeDisk)),
         });
         let letter = |number| on_disk.iter().find(|v| v.place == Some((d.number, number))).map(|v| v.letter);
         views.push(DiskView {
-            title: format!("دیسک {}: {}، {}", persian_digits(&d.number.to_string()), ltr(&d.model), size(d.size)),
+            title: say!("دیسک {}: {}، {}", "Disk {}: {}, {}", own_digits(&d.number.to_string()), ltr(&d.model), size(d.size)),
             parts: d.parts.iter().map(|p| (letter(p.number), p.size)).collect(),
             choices,
         });
@@ -412,7 +466,7 @@ impl App {
     }
 
     fn search(&mut self) {
-        self.go(Page::Busy("در حال جست‌وجوی پشتیبان‌ها…"));
+        self.go(Page::Busy(t("در حال جست‌وجوی پشتیبان‌ها…", "Looking for backups…")));
         self.work(|send| send(Event::Found(search())));
     }
 
@@ -432,7 +486,7 @@ impl App {
                     self.disks = disks;
                     self.go(Page::Targets);
                     // The present Windows is what people want to replace nearly always.
-                    let windows = |item: &Item| item.enabled && item.tag == "ویندوز این‌جاست";
+                    let windows = |item: &Item| item.enabled && item.tag == windows_is_here();
                     self.focus = self.items().iter().filter(|i| i.enabled).position(windows).unwrap_or(0);
                 }
                 Event::Targets(Err(e)) => self.go(Page::Failed { erased: false, error: format!("{e:#}") }),
@@ -501,7 +555,7 @@ impl App {
     }
 
     fn unlock(&mut self, letter: char, key: Option<String>) {
-        self.go(Page::Busy("در حال باز کردن قفل…"));
+        self.go(Page::Busy(t("در حال باز کردن قفل…", "Unlocking…")));
         self.work(move |send| {
             let drive = format!("{letter}:");
             let _ = match key {
@@ -527,7 +581,7 @@ impl App {
                 self.backup = i;
                 let Backup { image, index, bytes, .. } = &self.found.backups[i];
                 let (image, index, bytes) = (image.clone(), *index, *bytes);
-                self.go(Page::Busy("در حال خواندن پشتیبان و دیسک‌ها…"));
+                self.go(Page::Busy(t("در حال خواندن پشتیبان و دیسک‌ها…", "Reading the backup and the disks…")));
                 self.work(move |send| send(Event::Targets(targets(&image, index, bytes))));
             }
             Action::Drive(letter) => self.go(Page::Unlock { letter, key: String::new(), error: false }),
@@ -587,56 +641,59 @@ impl App {
                 let Found { backups, locked, folder_backups, unreadable } = &self.found;
                 for (i, b) in backups.iter().enumerate() {
                     let from = match b.description.split_once(": of ") {
-                        Some((drive, computer)) => format!("درایو {} از رایانه {}", ltr(&format!("{drive}:")), ltr(computer)),
+                        Some((drive, computer)) => say!("درایو {} از رایانه {}", "Drive {} of the computer {}", ltr(&format!("{drive}:")), ltr(computer)),
                         None => ltr(&b.description),
                     };
                     blocks.push(Block::Item(Item {
-                        title: persian_time(&b.time).unwrap_or(ltr(&b.time)),
-                        details: format!("{from}، {}، در {}", size(b.bytes), ltr(&b.image.display().to_string())),
-                        tag: if i == 0 { "تازه‌ترین" } else { "" },
+                        title: time_text(&b.time),
+                        details: say!("{from}، {}، در {}", "{from}, {}, in {}", size(b.bytes), ltr(&b.image.display().to_string())),
+                        tag: if i == 0 { t("تازه‌ترین", "Latest") } else { "" },
                         ..item(Action::Backup(i), Look::Row, "")
                     }));
                 }
                 for (letter, bytes) in locked {
                     blocks.push(Block::Item(Item {
-                        title: format!("باز کردن قفل درایو {}", ltr(&format!("{letter}:"))),
-                        details: format!("{}؛ فقط اگر پشتیبان روی آن است", size(*bytes)),
-                        tag: "قفل BitLocker",
+                        title: say!("باز کردن قفل درایو {}", "Unlock drive {}", ltr(&format!("{letter}:"))),
+                        details: say!("{}؛ فقط اگر پشتیبان روی آن است", "{}; only if the backup is on it", size(*bytes)),
+                        tag: t("قفل BitLocker", "BitLocker lock"),
                         ..item(Action::Drive(*letter), Look::Row, "")
                     }));
                 }
                 for image in unreadable {
-                    blocks.push(Block::Note(format!("این فایل خوانده نشد: {}", ltr(&image.display().to_string())), RED));
+                    blocks.push(Block::Note(say!("این فایل خوانده نشد: {}", "This file could not be read: {}", ltr(&image.display().to_string())), RED));
                 }
                 if *folder_backups > 0 {
-                    let text = "پشتیبان پوشه‌ها این‌جا نیست؛ فایل‌های آن را در ویندوز با خود برنامه بیرون بیاورید.";
+                    let text = t(
+                        "پشتیبان پوشه‌ها این‌جا نیست؛ فایل‌های آن را در ویندوز با خود برنامه بیرون بیاورید.",
+                        "Backups of folders are not shown here; restore their files in Windows, with the program itself.",
+                    );
                     blocks.push(Block::Note(text.into(), TEXT_3));
                 }
-                blocks.push(button(Action::Search, "جست‌وجوی دوباره"));
+                blocks.push(button(Action::Search, t("جست‌وجوی دوباره", "Search again")));
                 if backups.is_empty() {
                     let lead = if locked.is_empty() {
-                        "دیسک پشتیبان را وصل کنید و دوباره جست‌وجو کنید."
+                        t("دیسک پشتیبان را وصل کنید و دوباره جست‌وجو کنید.", "Connect the backup disk and search again.")
                     } else {
-                        "اگر پشتیبان روی یکی از این درایوهاست، اول قفل آن را باز کنید."
+                        t("اگر پشتیبان روی یکی از این درایوهاست، اول قفل آن را باز کنید.", "If the backup is on one of these drives, unlock it first.")
                     };
-                    ("پشتیبانی پیدا نشد".into(), lead.into())
+                    (t("پشتیبانی پیدا نشد", "No backup was found").into(), lead.into())
                 } else {
-                    ("کدام پشتیبان برگردد؟".into(), "تا وقتی در پایان تأیید نکنید، چیزی پاک نمی‌شود.".into())
+                    (t("کدام پشتیبان برگردد؟", "Which backup should be restored?").into(), t("تا وقتی در پایان تأیید نکنید، چیزی پاک نمی‌شود.", "Nothing is erased until you confirm it at the end.").into())
                 }
             }
             Page::Unlock { letter, key, error } => {
                 blocks.push(Block::Key);
                 if *error {
-                    blocks.push(Block::Note("قفل باز نشد. کلید یا رمز را دوباره وارد کنید.".into(), RED));
+                    blocks.push(Block::Note(t("قفل باز نشد. کلید یا رمز را دوباره وارد کنید.", "The drive was not unlocked. Enter the key or the password again.").into(), RED));
                 }
                 blocks.push(Block::Item(Item {
                     enabled: key.len() == KEY_DIGITS && !wrong_group(key),
-                    ..item(Action::UseKey, Look::Main, "باز کن")
+                    ..item(Action::UseKey, Look::Main, t("باز کن", "Unlock"))
                 }));
-                blocks.push(button(Action::UsePassword, "کلید ندارم، رمز دارم"));
-                blocks.push(button(Action::Back, "برگشت"));
-                let lead = "کلید بازیابی ۴۸ رقمی BitLocker را با کلیدهای عدد بزنید. خط تیره لازم نیست.";
-                (format!("باز کردن قفل درایو {}", ltr(&format!("{letter}:"))), lead.into())
+                blocks.push(button(Action::UsePassword, t("کلید ندارم، رمز دارم", "I have the password, not the key")));
+                blocks.push(button(Action::Back, t("برگشت", "Back")));
+                let lead = t("کلید بازیابی ۴۸ رقمی BitLocker را با کلیدهای عدد بزنید. خط تیره لازم نیست.", "Type the 48 digits of the BitLocker recovery key. The dashes are not needed.");
+                (say!("باز کردن قفل درایو {}", "Unlock drive {}", ltr(&format!("{letter}:"))), lead.into())
             }
             Page::Targets => {
                 for (d, view) in self.disks.iter().enumerate() {
@@ -651,9 +708,9 @@ impl App {
                         }));
                     }
                 }
-                blocks.push(button(Action::Back, "برگشت"));
-                let lead = "قسمت قرمز هر دیسک همان است که پاک می‌شود. حرف درایوها این‌جا شاید با ویندوز فرق کند؛ به نام و اندازه نگاه کنید.";
-                ("کجا برگردد؟".into(), lead.into())
+                blocks.push(button(Action::Back, t("برگشت", "Back")));
+                let lead = t("قسمت قرمز هر دیسک همان است که پاک می‌شود. حرف درایوها این‌جا شاید با ویندوز فرق کند؛ به نام و اندازه نگاه کنید.", "The red part of a disk is what will be erased. Drive letters may differ from those in Windows; look at the names and sizes.");
+                (t("کجا برگردد؟", "Where should it go?").into(), lead.into())
             }
             Page::Confirm { agreed } => {
                 let (disk, choice) = (&self.disks[self.target.0], self.choice());
@@ -662,48 +719,52 @@ impl App {
                 let (lead, agree) = match choice.place {
                     Place::Partition(letter) => {
                         let letter = ltr(&format!("{letter}:"));
-                        let keep = "پارتیشن‌های دیگر همین دیسک دست نمی‌خورند.";
-                        let lead = format!("همه فایل‌های درایو {letter} پاک می‌شود و پشتیبان جای آن می‌نشیند. {keep}");
-                        (lead, format!("می‌دانم همه فایل‌های درایو {letter} پاک می‌شود"))
+                        let keep = t("پارتیشن‌های دیگر همین دیسک دست نمی‌خورند.", "The other partitions of this disk are not touched.");
+                        let lead = say!(
+                            "همه فایل‌های درایو {letter} پاک می‌شود و پشتیبان جای آن می‌نشیند. {keep}",
+                            "All files on drive {letter} will be erased and replaced by the backup. {keep}"
+                        );
+                        (lead, say!("می‌دانم همه فایل‌های درایو {letter} پاک می‌شود", "I know that all files on drive {letter} will be erased"))
                     }
                     Place::Disk(_) => (
-                        "همه پارتیشن‌ها و فایل‌های این دیسک پاک می‌شود و پشتیبان جای آن می‌نشیند.".into(),
-                        "می‌دانم همه چیز روی این دیسک پاک می‌شود".into(),
+                        t("همه پارتیشن‌ها و فایل‌های این دیسک پاک می‌شود و پشتیبان جای آن می‌نشیند.", "All partitions and files on this disk will be erased and replaced by the backup.").into(),
+                        t("می‌دانم همه چیز روی این دیسک پاک می‌شود", "I know that everything on this disk will be erased").into(),
                     ),
                 };
                 blocks.push(Block::Item(item(Action::Agree, Look::Check(*agreed), &agree)));
-                blocks.push(Block::Item(Item { enabled: *agreed, ..item(Action::Start, Look::Main, "پاک کن و برگردان") }));
-                blocks.push(button(Action::Back, "برگشت"));
-                ("این قسمت پاک می‌شود".into(), lead)
+                blocks.push(Block::Item(Item { enabled: *agreed, ..item(Action::Start, Look::Main, t("پاک کن و برگردان", "Erase and restore")) }));
+                blocks.push(button(Action::Back, t("برگشت", "Back")));
+                (t("این قسمت پاک می‌شود", "This part will be erased").into(), lead)
             }
             Page::Running(p) => {
                 blocks.push(Block::Progress);
+                let careful = t("رایانه را خاموش نکنید و دیسک‌ها را جدا نکنید.", "Do not turn the computer off or remove a disk.");
                 let (title, lead) = match p.stage {
-                    Stage::Check => ("بررسی سلامت پشتیبان", "هنوز چیزی پاک نشده است و می‌توانید لغو کنید."),
-                    Stage::Erase => ("پاک کردن مقصد", "رایانه را خاموش نکنید و دیسک‌ها را جدا نکنید."),
-                    Stage::Files => ("برگرداندن فایل‌ها", "رایانه را خاموش نکنید و دیسک‌ها را جدا نکنید."),
-                    Stage::Boot => ("آماده کردن راه‌اندازی", "رایانه را خاموش نکنید و دیسک‌ها را جدا نکنید."),
+                    Stage::Check => (t("بررسی سلامت پشتیبان", "Checking the backup"), t("هنوز چیزی پاک نشده است و می‌توانید لغو کنید.", "Nothing has been erased yet, and you can cancel.")),
+                    Stage::Erase => (t("پاک کردن مقصد", "Erasing the destination"), careful),
+                    Stage::Files => (t("برگرداندن فایل‌ها", "Restoring files"), careful),
+                    Stage::Boot => (t("آماده کردن راه‌اندازی", "Preparing the start of Windows"), careful),
                 };
                 if p.stage == Stage::Check {
-                    blocks.push(button(Action::Cancel, "لغو"));
+                    blocks.push(button(Action::Cancel, t("لغو", "Cancel")));
                 }
                 (title.into(), lead.into())
             }
             Page::Done => {
                 if self.winpe {
-                    blocks.push(main(Action::Reboot, "راه‌اندازی دوباره"));
+                    blocks.push(main(Action::Reboot, t("راه‌اندازی دوباره", "Restart")));
                 }
-                ("بازیابی تمام شد".into(), "فلش را جدا کنید و رایانه را دوباره راه بیندازید.".into())
+                (t("بازیابی تمام شد", "The restore is done").into(), t("فلش را جدا کنید و رایانه را دوباره راه بیندازید.", "Remove the USB disk and restart the computer.").into())
             }
             Page::Failed { erased, error } => {
                 blocks.push(Block::Output(error.clone()));
-                blocks.push(main(Action::Back, "از اول"));
+                blocks.push(main(Action::Back, t("از اول", "Start over")));
                 let lead = if *erased {
-                    "مقصد پاک شده ولی بازیابی کامل نشده است. پشتیبان سر جایش است؛ دوباره امتحان کنید."
+                    t("مقصد پاک شده ولی بازیابی کامل نشده است. پشتیبان سر جایش است؛ دوباره امتحان کنید.", "The destination was erased, but the restore is not complete. The backup is still there; try again.")
                 } else {
-                    "چیزی پاک نشده است."
+                    t("چیزی پاک نشده است.", "Nothing was erased.")
                 };
-                ("بازیابی انجام نشد".into(), lead.into())
+                (t("بازیابی انجام نشد", "The restore failed").into(), lead.into())
             }
         };
         View { title, lead, blocks }
@@ -711,9 +772,9 @@ impl App {
 
     fn side(&self) -> Vec<Item> {
         let actions: &[(Action, &str)] = if self.winpe {
-            &[(Action::Console, "خط فرمان"), (Action::Reboot, "راه‌اندازی دوباره"), (Action::Shutdown, "خاموش کردن")]
+            &[(Action::Console, t("خط فرمان", "Command line")), (Action::Reboot, t("راه‌اندازی دوباره", "Restart")), (Action::Shutdown, t("خاموش کردن", "Turn off"))]
         } else {
-            &[(Action::Close, "بستن")]
+            &[(Action::Close, t("بستن", "Close"))]
         };
         // Turning the computer off now would leave a disk without Windows.
         let enabled = !matches!(self.page, Page::Running(_));
@@ -740,9 +801,9 @@ impl App {
         match key {
             VK_DOWN | VK_TAB => self.focus = (self.focus + 1) % count,
             VK_UP => self.focus = (self.focus + count - 1) % count,
-            // The panel is at the right.
-            VK_RIGHT => self.focus = count - self.side().iter().filter(|i| i.enabled).count().min(count),
-            VK_LEFT => self.focus = 0,
+            // The panel is at the right in Persian and at the left in English.
+            VK_RIGHT | VK_LEFT if (key == VK_RIGHT) == english() => self.focus = 0,
+            VK_RIGHT | VK_LEFT => self.focus = count - self.side().iter().filter(|i| i.enabled).count().min(count),
             VK_RETURN | VK_SPACE if !repeated => {
                 if let Some(action) = actions.get(self.focus) {
                     self.act(*action);
@@ -770,6 +831,7 @@ impl App {
 
     fn hit(&self, at: LPARAM) -> Option<usize> {
         let (x, y) = ((at & 0xffff) as i16 as f32 / self.scale, (at >> 16 & 0xffff) as i16 as f32 / self.scale);
+        let x = if english() { self.width - x } else { x };
         self.hits.iter().find(|(r, _)| r.contains(x, y)).map(|(_, focus)| *focus)
     }
 
@@ -784,8 +846,9 @@ impl App {
         }
         let (width, height) = (client.right.max(1), client.bottom.max(1));
         self.scale = (width as f32 / 1280.0).min(height as f32 / 800.0).max(1.0);
-        let mut canvas = Canvas::new(paint.hdc, width, height, self.scale);
-        self.draw(&mut canvas, width as f32 / self.scale, height as f32 / self.scale);
+        let mut canvas = Canvas::new(paint.hdc, width, height, self.scale, english());
+        self.width = width as f32 / self.scale;
+        self.draw(&mut canvas, self.width, height as f32 / self.scale);
         canvas.show(paint.hdc);
         unsafe { EndPaint(self.window, &paint) };
     }
@@ -806,11 +869,11 @@ impl App {
 
         let view = self.view();
         let inner = page.inset(44.0, 34.0);
-        c.text(&view.title, Rect { h: 48.0, ..inner }, 30.0, true, TEXT, Align::Right);
+        c.text(&view.title, Rect { h: 48.0, ..inner }, 30.0, true, TEXT, Align::Start);
         let mut top = inner.y + 54.0;
         if !view.lead.is_empty() {
             let height = c.height(&view.lead, inner.w, 16.0);
-            c.lines(&view.lead, Rect { y: top, h: height, ..inner }, 16.0, TEXT_2, Align::Right);
+            c.lines(&view.lead, Rect { y: top, h: height, ..inner }, 16.0, TEXT_2, Align::Start);
             top += height;
         }
         top += 22.0;
@@ -865,8 +928,8 @@ impl App {
                     };
                     self.item(c, item, r, *number);
                 }
-                Block::Heading(text) => c.text(text, r, 16.0, true, TEXT_2, Align::Right),
-                Block::Note(text, color) => c.lines(text, r, 15.0, *color, Align::Right),
+                Block::Heading(text) => c.text(text, r, 16.0, true, TEXT_2, Align::Start),
+                Block::Note(text, color) => c.lines(text, r, 15.0, *color, Align::Start),
                 Block::Output(text) => {
                     c.rect(r, 12.0, RAISED);
                     c.lines(text, r.inset(20.0, 16.0), 14.0, TEXT_2, Align::Left);
@@ -887,8 +950,8 @@ impl App {
     /// The panel with the four steps and what was chosen in them.
     fn panel(&mut self, c: &Canvas, r: Rect, first_focus: usize) {
         let inner = r.inset(20.0, 22.0);
-        c.text("AWBack", Rect { h: 34.0, ..inner }, 24.0, true, TEXT, Align::Right);
-        c.text("محیط نجات", Rect { y: inner.y + 34.0, h: 24.0, ..inner }, 14.0, false, TEXT_3, Align::Right);
+        c.text("AWBack", Rect { h: 34.0, ..inner }, 24.0, true, TEXT, Align::Start);
+        c.text(t("محیط نجات", "Rescue"), Rect { y: inner.y + 34.0, h: 24.0, ..inner }, 14.0, false, TEXT_3, Align::Start);
 
         let step = match self.page {
             Page::Busy(_) | Page::Backups | Page::Unlock { .. } => 0,
@@ -897,12 +960,13 @@ impl App {
             Page::Running(_) | Page::Failed { .. } => 3,
             Page::Done => 4,
         };
-        let backup = || self.found.backups.get(self.backup).map(|b| persian_time(&b.time).unwrap_or(ltr(&b.time)));
+        let backup = || self.found.backups.get(self.backup).map(|b| time_text(&b.time));
         let target = || match self.choice().place {
-            Place::Partition(letter) => format!("درایو {}", ltr(&format!("{letter}:"))),
-            Place::Disk(number) => format!("کل دیسک {}", persian_digits(&number.to_string())),
+            Place::Partition(letter) => say!("درایو {}", "Drive {}", ltr(&format!("{letter}:"))),
+            Place::Disk(number) => say!("کل دیسک {}", "Whole disk {}", own_digits(&number.to_string())),
         };
-        for (i, name) in ["پشتیبان", "مقصد", "تأیید", "بازیابی"].iter().enumerate() {
+        let steps = if english() { ["Backup", "Destination", "Confirm", "Restore"] } else { ["پشتیبان", "مقصد", "تأیید", "بازیابی"] };
+        for (i, name) in steps.iter().enumerate() {
             let y = inner.y + 92.0 + 62.0 * i as f32;
             let dot = Rect::new(inner.x + inner.w - 30.0, y, 30.0, 30.0);
             if i < 3 {
@@ -911,21 +975,21 @@ impl App {
             let color = if i == step { self.tone() } else { TEXT_3 };
             if i < step {
                 c.rect(dot, 15.0, mix(CANVAS, GREEN, 0.2));
-                tick(c, dot, GREEN);
+                c.tick(dot, GREEN);
             } else {
                 c.rect(dot, 15.0, if i == step { color } else { LINE });
-                let number = persian_digits(&(i + 1).to_string());
+                let number = own_digits(&(i + 1).to_string());
                 c.text(&number, dot, 15.0, true, if i == step { CANVAS } else { TEXT_2 }, Align::Center);
             }
             let text = Rect::new(inner.x, y, inner.w - 42.0, 30.0);
-            c.text(name, text, 16.0, i == step, if i == step { TEXT } else { TEXT_2 }, Align::Right);
+            c.text(name, text, 16.0, i == step, if i == step { TEXT } else { TEXT_2 }, Align::Start);
             let chosen = match i {
                 0 if step > 0 => backup(),
                 1 if step > 1 => Some(target()),
                 _ => None,
             };
             if let Some(chosen) = chosen {
-                c.text(&chosen, Rect { y: y + 27.0, h: 22.0, ..text }, 13.0, false, TEXT_3, Align::Right);
+                c.text(&chosen, Rect { y: y + 27.0, h: 22.0, ..text }, 13.0, false, TEXT_3, Align::Start);
             }
         }
 
@@ -936,7 +1000,7 @@ impl App {
             self.item(c, item, Rect::new(inner.x, y, inner.w, 46.0), number);
             y += 54.0;
         }
-        let keys = "با ↑ و ↓ بروید، با Enter انتخاب کنید";
+        let keys = t("با ↑ و ↓ بروید، با Enter انتخاب کنید", "↑ and ↓ to move, Enter to choose");
         c.text(keys, Rect::new(inner.x, y + 4.0, inner.w, 26.0), 13.0, false, TEXT_3, Align::Center);
     }
 
@@ -962,11 +1026,11 @@ impl App {
                 let mark = Rect::new(r.x + r.w - 44.0, r.y + 13.0, 26.0, 26.0);
                 c.rect(mark, 7.0, if on { tone } else { TEXT_3 });
                 if on {
-                    tick(c, mark, CANVAS);
+                    c.tick(mark, CANVAS);
                 } else {
                     c.rect(mark.inset(2.0, 2.0), 5.0, fill);
                 }
-                c.text(&item.title, Rect { w: r.w - 60.0, ..r }, 16.0, true, color, Align::Right);
+                c.text(&item.title, Rect { w: r.w - 60.0, ..r }, 16.0, true, color, Align::Start);
             }
             Look::Row => {
                 let mut text = r.inset(20.0, 9.0);
@@ -978,9 +1042,9 @@ impl App {
                     c.text(item.tag, tag, 13.0, true, tone, Align::Center);
                     text = Rect::new(tag.x + width + 14.0, text.y, r.x + r.w - 20.0 - (tag.x + width + 14.0), text.h);
                 }
-                c.text(&item.title, Rect { h: 28.0, ..text }, 17.0, true, color, Align::Right);
+                c.text(&item.title, Rect { h: 28.0, ..text }, 17.0, true, color, Align::Start);
                 let details = if item.enabled { TEXT_2 } else { color };
-                c.text(&item.details, Rect { y: text.y + 28.0, h: 24.0, ..text }, 14.0, false, details, Align::Right);
+                c.text(&item.details, Rect { y: text.y + 28.0, h: 24.0, ..text }, 14.0, false, details, Align::Start);
             }
         }
     }
@@ -1025,7 +1089,8 @@ impl App {
         let width = (r.w - 7.0 * 8.0) / 8.0;
         for i in 0..8 {
             let group = key.get(i * 6..key.len().min(i * 6 + 6)).unwrap_or_default();
-            let field = Rect::new(r.x + i as f32 * (width + 8.0), r.y + 6.0, width, 56.0);
+            let place = if english() { 7 - i } else { i };
+            let field = Rect::new(r.x + place as f32 * (width + 8.0), r.y + 6.0, width, 56.0);
             let border = if wrong_group(group) { RED } else if key.len() / 6 == i { BLUE } else { LINE };
             c.rect(field, 10.0, border);
             c.rect(field.inset(2.0, 2.0), 8.0, RAISED);
@@ -1039,7 +1104,7 @@ impl App {
         let bar = Rect::new(r.x, r.y + 100.0, r.w, 14.0);
         c.rect(bar, 7.0, LINE);
         if let Some(percent) = p.percent {
-            c.text(&persian_digits(&format!("{percent}٪")), Rect { h: 84.0, ..r }, 64.0, true, TEXT, Align::Right);
+            c.text(&say!("{}٪", "{}%", own_digits(&percent.to_string())), Rect { h: 84.0, ..r }, 64.0, true, TEXT, Align::Start);
             let width = bar.w * percent as f32 / 100.0;
             if percent > 0 {
                 c.rect(Rect { x: bar.x + bar.w - width, w: width, ..bar }, 7.0, BLUE);
@@ -1051,16 +1116,16 @@ impl App {
             c.rect(Rect { x: bar.x + bar.w * (1.0 - to), w: bar.w * (to - from), ..bar }, 7.0, BLUE);
         }
         let below = Rect { y: bar.y + 24.0, h: 28.0, ..r };
-        c.text(&p.details, below, 16.0, false, TEXT_2, Align::Right);
+        c.text(&p.details, below, 16.0, false, TEXT_2, Align::Start);
         if let (Some(percent @ 2..100), Some(since)) = (p.percent, p.since) {
             let minutes = since.elapsed().as_secs_f32() / percent as f32 * (100 - percent) as f32 / 60.0;
             let text = match minutes.ceil() as u32 {
-                0 | 1 => "کمتر از یک دقیقه مانده".into(),
-                m @ 2..90 => format!("حدود {m} دقیقه مانده"),
-                m => format!("حدود {} ساعت مانده", (m + 30) / 60),
+                0 | 1 => t("کمتر از یک دقیقه مانده", "Less than a minute left").into(),
+                m @ 2..90 => say!("حدود {m} دقیقه مانده", "About {m} minutes left"),
+                m => say!("حدود {} ساعت مانده", "About {} h left", (m + 30) / 60),
             };
             let half = Rect { w: r.w / 2.0, ..below };
-            c.text(&format!("\u{200f}{}", persian_digits(&text)), half, 16.0, false, TEXT_2, Align::Left);
+            c.text(&own_digits(&text), half, 16.0, false, TEXT_2, Align::End);
         }
     }
 }
@@ -1068,12 +1133,6 @@ impl App {
 /// Every group of a recovery key is a multiple of 11, so a typing error shows at once.
 fn wrong_group(key: &str) -> bool {
     key.as_bytes().chunks_exact(6).any(|g| g.iter().fold(0, |n, d| n * 10 + (d - b'0') as u32) % 11 != 0)
-}
-
-fn tick(c: &Canvas, r: Rect, color: u32) {
-    let at = |x: f32, y: f32| (r.x + r.w * x, r.y + r.h * y);
-    c.line(at(0.28, 0.52), at(0.44, 0.68), 2.6, color);
-    c.line(at(0.44, 0.68), at(0.73, 0.35), 2.6, color);
 }
 
 unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -1124,7 +1183,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     0
 }
 
-pub fn run() -> Result<()> {
+pub fn run(english: bool) -> Result<()> {
+    ENGLISH.store(english, Relaxed);
     load_fonts();
     let winpe = restore::in_winpe();
     unsafe {
@@ -1164,6 +1224,7 @@ pub fn run() -> Result<()> {
             reveal: true,
             hits: vec![],
             scale: 1.0,
+            width: 0.0,
             started: Instant::now(),
         }));
         (*app).search();
@@ -1186,13 +1247,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn times_are_shown_in_the_persian_calendar() {
+    fn times_are_shown_in_the_calendar_of_the_language() {
         let time = |name| persian_time(name).unwrap();
         assert_eq!(time("2026-12-28 20:05:01"), "دوشنبه ۷ دی ۱۴۰۵، ساعت ۲۰:۰۵");
         assert_eq!(time("2025-03-20 00:00:00"), "پنجشنبه ۳۰ اسفند ۱۴۰۳، ساعت ۰۰:۰۰"); // a leap year
         assert_eq!(time("2025-03-21 00:00:00"), "جمعه ۱ فروردین ۱۴۰۴، ساعت ۰۰:۰۰");
         assert_eq!(time("2024-02-29 10:00:00"), "پنجشنبه ۱۰ اسفند ۱۴۰۲، ساعت ۱۰:۰۰");
         assert_eq!(persian_time("my backup"), None);
+        assert_eq!(english_time("2024-02-29 10:00:00").unwrap(), "Thursday, February 29, 2024, 10:00");
     }
 
     #[test]

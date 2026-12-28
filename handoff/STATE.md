@@ -2,20 +2,18 @@
 Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
-Features after Acronis (menu of each backup, list of exclusions with + and -, source and target cards, retry, shutdown, priority, compression,
-rename, move, delete) and the empty start page (D-025) are done, built in `dist`, tested, committed and pushed on `main`.
+English version (D-026, N-012): window, messages, tray, recovery window, README in two languages with pictures. Done, built in
+`dist`, tested, committed and pushed on `main`.
 
 ## Done recently (2026-12-28)
+- Language in the program settings. Window tried over CDP 22/22 in both languages (made-up backup, a real check job after the change).
+  Recovery window in English: a made-up ISO with the new `startnet.cmd` line started in VMware and restored to a whole empty disk to the end.
 - No made-up backup of C: any more: an empty list shows a page with only the button for a new backup (D-025).
   The name is the first thing on the page of a new backup. Tried over CDP 20/20.
 - The tabs of a backup are hidden on the two program pages (settings, rescue USB); messages close by themselves (6 s, 60 s with a button), an error
   with raw text stays. Tried over CDP 18/18.
 - `e2e-folders.ps1` 41/41 (names for drives, move, discard, retry), window test over CDP 27/27 with made-up backups.
 - Recovery window tried in WinPE: one partition, whole disk, stopping during the check, console and restart buttons. `restore` in text is still there.
-- `AWBack iso FILE` and a button on the rescue page (D-017). Its boot was tried in VMware up to the restore question, also with Secure Boot (I-004).
-- Page "تنظیمات برنامه": start at sign-in (task `AWBack`), stay next to the clock, theme, text size, days until amber (D-018).
-- A failed scheduled backup is shown by `AWBack-gui.exe --message` (D-019).
-- The user's task `wimback حیح` was moved to `AWBack حیح` with the new program. GitHub repo and the `projects` registry were renamed.
 
 ## Next steps
 1. The folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
@@ -30,6 +28,9 @@ Not there yet, on request: runs while nobody is signed in, delay of missed runs,
 several folders, e-mail.
 
 ## Untested / needs the user
+- English: a recovery USB or ISO made by the program itself (needs an administrator; the ISO of the test was put together by hand), the menu
+  next to the clock (only that setting it gives no error), the message of a real failed schedule. `e2e-folders.ps1` was not run again (needs an administrator).
+- `C:\awb-shot` holds a made-up `PC-C.wim` of a test; delete it, or the recovery window lists it.
 - `--shutdown` really turning the PC off, and moving a file of hundreds of GB. Rename, move and delete from the window were tried up to the
   administrator check; the commands behind them ran in the e2e test.
 - Recovery window: a damaged backup (must end on the failure page with nothing erased); opening a BitLocker drive with the key or the password (the page was only looked at), the mouse in WinPE, a 4K screen.
@@ -50,6 +51,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 0446b09 2026-12-28 Start with an empty list instead of a proposal for drive C: · 4 uncommitted
-**Last log entry:** 2026-12-28 13:46 · main@0446b09 · Name moved to the top of the page of a new backup
+**Git:** main · c70a3c4 2026-12-28 Put the name first on the page of a new backup · 20 uncommitted
+**Last log entry:** 2026-12-28 14:02 · main@c70a3c4 · English version, language setting, README in two languages with pictures
 <!-- auto:end -->

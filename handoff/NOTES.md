@@ -60,3 +60,9 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - only one instance may run, so a test copy just wakes the user's window
 - build the debug program with TAURI_CONFIG='{"identifier":"ir.awback.test"}' cargo build -p awback-gui; it then runs next to it (rest as in N-005)
 - tags: gui, test
+
+### N-012 · 2026-12-28 · Texts of the window and pictures of the README
+- after changing any Persian text run 'node test/lang.mjs'; it lists texts without a translation or without the tag t
+- the pictures in docs/images (fa and en, 1160x740 at 1.5) were made in headless Chrome over CDP with a made-up window.__TAURI__, so no real names are in them; rescue-*.png come from 'AWBack rescue [--english]' with a made-up WIM, taken with PrintWindow
+- the fonts of the rescue window have no curly quotes
+- tags: gui, language, docs, test

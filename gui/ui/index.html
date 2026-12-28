@@ -48,9 +48,9 @@
         <button data-page="settings">تنظیمات پشتیبان</button>
       </nav>
       <div class="window">
-        <button data-window="close" class="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button>
-        <button data-window="toggleMaximize" aria-label="بزرگ کردن"><svg><use href="#i-max"/></svg></button>
         <button data-window="minimize" aria-label="کوچک کردن"><svg><use href="#i-min"/></svg></button>
+        <button data-window="toggleMaximize" aria-label="بزرگ کردن"><svg><use href="#i-max"/></svg></button>
+        <button data-window="close" class="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button>
       </div>
     </header>
 
@@ -75,7 +75,7 @@
         <div id="growth" hidden>
           <div class="title"><h2>حجم اضافه‌شده در هر اجرا</h2><span id="picked"></span></div>
           <div id="history" dir="ltr"></div>
-          <div class="ends" dir="ltr"><span dir="rtl"></span><span dir="rtl"></span></div>
+          <div class="ends" dir="ltr"><span dir="auto"></span><span dir="auto"></span></div>
         </div>
         <div id="versions-title" class="title">
           <h2>نسخه‌ها</h2>
@@ -250,6 +250,11 @@
       <h1>تنظیمات برنامه</h1>
       <div class="scroll">
         <fieldset class="set">
+          <legend>زبان (Language)</legend>
+          <div id="app-lang" class="choices"></div>
+          <p class="hint">پیام‌های ویندوز هم به همین زبان می‌آیند. فلش نجات و فایل ISO به زبانی کار می‌کنند که هنگام ساختنشان انتخاب شده بود.</p>
+        </fieldset>
+        <fieldset class="set">
           <legend>باز و بسته شدن</legend>
           <label class="check"><input type="checkbox" id="app-logon">با ورود به ویندوز، برنامه کنار ساعت باز شود</label>
           <p class="hint">پشتیبان‌های زمان‌بندی‌شده به این نیاز ندارند؛ خود ویندوز آن‌ها را اجرا می‌کند، حتی وقتی برنامه بسته است.</p>
@@ -287,6 +292,7 @@
       </div>
     </form>
   </dialog>
+  <script src="lang.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

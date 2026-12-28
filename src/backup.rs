@@ -132,9 +132,21 @@ fn shell(command: &str) -> Result<()> {
 }
 
 const LOG: &str = "AWBack.log";
+const LANGUAGE: &str = "language.txt";
 
 fn log_folder() -> PathBuf {
     PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join("AWBack")
+}
+
+/// The language of messages and of new recovery disks: Persian unless the window program was set to English.
+/// In a file, because scheduled runs do not see the settings of the window.
+pub fn english() -> bool {
+    std::fs::read_to_string(log_folder().join(LANGUAGE)).is_ok_and(|language| language == "en")
+}
+
+pub fn set_english(on: bool) -> Result<()> {
+    std::fs::create_dir_all(log_folder())?;
+    Ok(std::fs::write(log_folder().join(LANGUAGE), if on { "en" } else { "fa" })?)
 }
 
 fn failed(outcome: &str) -> bool {
@@ -149,12 +161,19 @@ pub fn connected(to: &Path) -> bool {
 /// Shows a failure on the desktop. It does not wait for an answer: a task that is still running
 /// would keep the next backup from starting.
 fn tell(args: &BackupArgs, error: &Error) {
-    let reason = if connected(&args.to) { format!("{error:#}") } else { "دیسک پشتیبان وصل نیست.".into() };
-    let text = if reason.starts_with(GOOD) {
-        format!("پشتیبان «{}» گرفته شد، ولی دستور پس از آن ناموفق بود.\n\n{reason}", args.id())
-    } else {
-        format!("پشتیبان «{}» گرفته نشد.\n\n{reason}", args.id())
+    let (id, english) = (args.id(), english());
+    let reason = match (connected(&args.to), english) {
+        (true, _) => format!("{error:#}"),
+        (false, true) => "The backup disk is not connected.".into(),
+        (false, false) => "دیسک پشتیبان وصل نیست.".into(),
     };
+    let headline = match (reason.starts_with(GOOD), english) {
+        (true, true) => format!("The backup “{id}” was made, but the command after it failed."),
+        (true, false) => format!("پشتیبان «{id}» گرفته شد، ولی دستور پس از آن ناموفق بود."),
+        (false, true) => format!("The backup “{id}” was not made."),
+        (false, false) => format!("پشتیبان «{id}» گرفته نشد."),
+    };
+    let text = format!("{headline}\n\n{reason}");
     if tell_in_window(&text) {
         return;
     }
@@ -169,7 +188,7 @@ fn tell(args: &BackupArgs, error: &Error) {
             bytes(&title),
             text.as_ptr(),
             bytes(&text),
-            MB_ICONERROR | MB_RIGHT | MB_RTLREADING,
+            MB_ICONERROR | if english { 0 } else { MB_RIGHT | MB_RTLREADING },
             0,
             &mut answer,
             0,

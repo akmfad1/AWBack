@@ -3,9 +3,9 @@ const { core: { invoke }, event: { listen }, window: tauriWindow, webview, dpi, 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 
-const DAYS = [["SAT", "شنبه"], ["SUN", "یکشنبه"], ["MON", "دوشنبه"], ["TUE", "سه‌شنبه"], ["WED", "چهارشنبه"], ["THU", "پنجشنبه"], ["FRI", "جمعه"]];
-const EVENTS = [["connect", "وصل شدن دیسک"], ["logon", "ورود به ویندوز"], ["lock", "قفل شدن رایانه"]];
-const ERASE_WORD = "پاک شود";
+const DAYS = [["SAT", t`شنبه`], ["SUN", t`یکشنبه`], ["MON", t`دوشنبه`], ["TUE", t`سه‌شنبه`], ["WED", t`چهارشنبه`], ["THU", t`پنجشنبه`], ["FRI", t`جمعه`]];
+const EVENTS = [["connect", t`وصل شدن دیسک`], ["logon", t`ورود به ویندوز`], ["lock", t`قفل شدن رایانه`]];
+const ERASE_WORD = t`پاک شود`;
 
 const DRIVE_PLAN = {
   drive: true, id: "C", source: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, keepFirst: false, maxGb: null, compact: false, verify: true,
@@ -28,7 +28,7 @@ function oldPlan() {
 }
 
 // Settings of the program itself. Whether it opens at sign-in is kept by Windows, as a task.
-const app = { theme: "", zoom: 1, late: 7, stay: false, ...JSON.parse(localStorage.app ?? "{}") };
+const app = { lang: "fa", theme: "", zoom: 1, late: 7, stay: false, ...JSON.parse(localStorage.app ?? "{}") };
 
 function useApp() {
   localStorage.app = JSON.stringify(app);
@@ -75,12 +75,13 @@ let marked = null; // names of the versions to delete, while they are being chos
 
 /* ---------- text ---------- */
 
-const number = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 });
-const persianDigits = (s) => String(s).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
-const latinDigits = (s) => s.replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+const number = new Intl.NumberFormat(english ? "en-US" : "fa-IR", { maximumFractionDigits: 1 });
+const DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+const ownDigits = (s) => (english ? String(s) : String(s).replace(/\d/g, (d) => DIGITS[d]));
+const latinDigits = (s) => s.replace(/[۰-۹]/g, (d) => DIGITS.indexOf(d));
 
 function size(bytes) {
-  const units = ["بایت", "کیلوبایت", "مگابایت", "گیگابایت", "ترابایت"];
+  const units = [t`بایت`, t`کیلوبایت`, t`مگابایت`, t`گیگابایت`, t`ترابایت`];
   let unit = 0;
   while (bytes >= 1000 && unit < units.length - 1) {
     bytes /= 1024;
@@ -90,43 +91,44 @@ function size(bytes) {
 }
 
 const format = (options) => {
-  const formatter = new Intl.DateTimeFormat("fa-IR", options);
+  const formatter = new Intl.DateTimeFormat(english ? "en-US" : "fa-IR", options);
   return (date) => formatter.format(date);
 };
 const weekday = format({ weekday: "long" });
 const dayMonth = format({ day: "numeric", month: "long" });
-const shortDate = format({ year: "numeric", month: "2-digit", day: "2-digit" });
+const shortDate = format(english ? { dateStyle: "medium" } : { year: "numeric", month: "2-digit", day: "2-digit" });
 const clock = format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** The name of a backup is its local time, such as "2026-12-27 20:00:01". */
 const timeOf = (name) => new Date(name.replace(" ", "T"));
-const when = (date) => `${weekday(date)} ${dayMonth(date)}، ساعت ${clock(date)}`;
+const dayOf = (date) => t`${weekday(date)} ${dayMonth(date)}`;
+const when = (date) => t`${dayOf(date)}، ساعت ${clock(date)}`;
 
 function daysAgo(date) {
   const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   return Math.round((midnight(new Date()) - midnight(date)) / 864e5);
 }
-const ago = (days) => (days <= 0 ? "امروز" : days === 1 ? "دیروز" : `${number.format(days)} روز پیش`);
+const ago = (days) => (days <= 0 ? t`امروز` : days === 1 ? t`دیروز` : t`${number.format(days)} روز پیش`);
 
 /** What to do about the errors a user can solve; the program's own text is always shown below it. */
 const ERRORS = [
-  [/run this command as administrator/, "برنامه باید با دسترسی Administrator باز شود."],
-  [/Windows PE add-on/, "اول «Windows PE add-on for the Windows ADK» را از سایت مایکروسافت نصب کنید."],
-  [/already exists; choose another folder/, "فایلی با همین نام در آن پوشه هست. پوشه دیگری انتخاب کنید؛ چیزی رونویسی نشد."],
-  [/chosen from two folders/, "دو مورد هم‌نام از دو پوشه انتخاب شده است. هر کدام را جدا به پوشه خودش برگردانید."],
-  [/drive \w: was not found/, "دیسک پشتیبان یا درایو پوشه‌ها وصل نیست."],
-  [/in a folder being backed up/, "پوشه مقصد داخل یکی از همان پوشه‌هاست. جای دیگری انتخاب کنید."],
-  [/the folder .* was not found/, "یکی از پوشه‌ها دیگر سر جایش نیست."],
-  [/takes only names/, "وقتی چند پوشه دارید، در بخش «چه چیزی ذخیره نشود» فقط نام بنویسید، مثل node_modules یا \u2066*.tmp\u2069، نه مسیر."],
-  [/cannot leave out/, "یکی از خط‌های «چه چیزی ذخیره نشود» درست نیست."],
-  [/on the drive being backed up/, "پشتیبان را نمی‌شود روی همان درایو گذاشت. درایو دیگری انتخاب کنید."],
-  [/is FAT32/, "قالب دیسک مقصد FAT32 است و فایل بزرگ نمی‌پذیرد. دیسکی با قالب NTFS یا exFAT لازم است."],
-  [/not an NTFS drive/, "فقط درایوهای NTFS پشتیبان‌گیری می‌شوند."],
-  [/disks have changed/, "دیسک‌ها عوض شده‌اند. فلش را دوباره انتخاب کنید."],
-  [/already exists; choose another name/, "پشتیبان دیگری با همین نام در آن پوشه هست."],
-  [/is not connected/, "دیسک پشتیبان وصل نیست."],
-  [/cannot move|being used by another process/, "برنامه دیگری مشغول فایل پشتیبان است؛ شاید پشتیبان‌گیری در جریان باشد."],
-  [/No space|not enough space|disk full/i, "دیسک مقصد جای خالی ندارد."],
+  [/run this command as administrator/, t`برنامه باید با دسترسی Administrator باز شود.`],
+  [/Windows PE add-on/, t`اول «Windows PE add-on for the Windows ADK» را از سایت مایکروسافت نصب کنید.`],
+  [/already exists; choose another folder/, t`فایلی با همین نام در آن پوشه هست. پوشه دیگری انتخاب کنید؛ چیزی رونویسی نشد.`],
+  [/chosen from two folders/, t`دو مورد هم‌نام از دو پوشه انتخاب شده است. هر کدام را جدا به پوشه خودش برگردانید.`],
+  [/drive \w: was not found/, t`دیسک پشتیبان یا درایو پوشه‌ها وصل نیست.`],
+  [/in a folder being backed up/, t`پوشه مقصد داخل یکی از همان پوشه‌هاست. جای دیگری انتخاب کنید.`],
+  [/the folder .* was not found/, t`یکی از پوشه‌ها دیگر سر جایش نیست.`],
+  [/takes only names/, t`وقتی چند پوشه دارید، در بخش «چه چیزی ذخیره نشود» فقط نام بنویسید، مثل node_modules یا \u2066*.tmp\u2069، نه مسیر.`],
+  [/cannot leave out/, t`یکی از خط‌های «چه چیزی ذخیره نشود» درست نیست.`],
+  [/on the drive being backed up/, t`پشتیبان را نمی‌شود روی همان درایو گذاشت. درایو دیگری انتخاب کنید.`],
+  [/is FAT32/, t`قالب دیسک مقصد FAT32 است و فایل بزرگ نمی‌پذیرد. دیسکی با قالب NTFS یا exFAT لازم است.`],
+  [/not an NTFS drive/, t`فقط درایوهای NTFS پشتیبان‌گیری می‌شوند.`],
+  [/disks have changed/, t`دیسک‌ها عوض شده‌اند. فلش را دوباره انتخاب کنید.`],
+  [/already exists; choose another name/, t`پشتیبان دیگری با همین نام در آن پوشه هست.`],
+  [/is not connected/, t`دیسک پشتیبان وصل نیست.`],
+  [/cannot move|being used by another process/, t`برنامه دیگری مشغول فایل پشتیبان است؛ شاید پشتیبان‌گیری در جریان باشد.`],
+  [/No space|not enough space|disk full/i, t`دیسک مقصد جای خالی ندارد.`],
 ];
 
 let noteTimer;
@@ -138,7 +140,7 @@ function note(title, raw = "", action = null) {
   if (raw) body.append(element("pre", { textContent: raw, dir: "ltr" }));
   box.replaceChildren(body);
   if (action) box.append(element("button", { textContent: action[0], onclick: action[1] }));
-  box.append(element("button", { textContent: "بستن", onclick: () => (box.hidden = true) }));
+  box.append(element("button", { textContent: t`بستن`, onclick: () => (box.hidden = true) }));
   box.hidden = true;
   requestAnimationFrame(() => (box.hidden = false));
   clearInterval(noteTimer);
@@ -172,7 +174,7 @@ function icon(name) {
 const quiet = (text, onclick) => element("button", { className: "quiet", textContent: text, onclick, disabled: !!job });
 
 /** Opens a menu below a button, or at the mouse. An entry is [text, action, disabled], or null for a line. */
-function openMenu({ right, bottom }, entries) {
+function openMenu({ left, right, bottom }, entries) {
   const menu = $("menu");
   menu.replaceChildren(...entries.map((entry) => entry
     ? element("button", { textContent: entry[0], disabled: !!entry[2], onclick: () => {
@@ -181,7 +183,7 @@ function openMenu({ right, bottom }, entries) {
     } })
     : element("hr")));
   menu.showPopover();
-  menu.style.left = `${Math.max(8, Math.min(right, innerWidth - 8) - menu.offsetWidth)}px`;
+  menu.style.left = `${Math.max(8, Math.min(english ? left : right - menu.offsetWidth, innerWidth - 8 - menu.offsetWidth))}px`;
   menu.style.top = `${Math.max(8, Math.min(bottom + 4, innerHeight - menu.offsetHeight - 8))}px`;
 }
 $("menu").onkeydown = (event) => {
@@ -236,26 +238,26 @@ async function load(p) {
     states.set(p.id, found);
   } catch (error) {
     states.set(p.id, { connected: true, size: 0, backups: [], runs: [], broken: true });
-    if (p === plan) failed("فایل پشتیبان خوانده نشد.", error);
+    if (p === plan) failed(t`فایل پشتیبان خوانده نشد.`, error);
   }
 }
 
 /** Colour, headline, detail and a short form for the list. */
 function status(p, state) {
-  if (!state) return ["alarm", "هنوز پشتیبانی ندارید.", "یک دیسک اکسترنال وصل کنید و «پشتیبان تازه» را بزنید.", "راه‌اندازی نشده"];
+  if (!state) return ["alarm", t`هنوز پشتیبانی ندارید.`, t`یک دیسک اکسترنال وصل کنید و «پشتیبان تازه» را بزنید.`, t`راه‌اندازی نشده`];
   if (!state.connected) {
-    const last = p.last ? `آخرین پشتیبان: ${when(timeOf(p.last))}.` : "";
-    return ["alarm", "دیسک پشتیبان وصل نیست.", `${last} دیسک را وصل کنید تا نسخه‌ها دیده شوند.`, "دیسک وصل نیست"];
+    const last = p.last ? t`آخرین پشتیبان: ${when(timeOf(p.last))}.` : "";
+    return ["alarm", t`دیسک پشتیبان وصل نیست.`, t`${last} دیسک را وصل کنید تا نسخه‌ها دیده شوند.`, t`دیسک وصل نیست`];
   }
-  if (state.broken) return ["alarm", "فایل پشتیبان خوانده نمی‌شود.", "شاید برنامه دیگری مشغول نوشتن آن است، یا فایل خراب است.", "فایل خوانده نمی‌شود"];
+  if (state.broken) return ["alarm", t`فایل پشتیبان خوانده نمی‌شود.`, t`شاید برنامه دیگری مشغول نوشتن آن است، یا فایل خراب است.`, t`فایل خوانده نمی‌شود`];
   const newest = state.backups.at(-1);
   const failure = failureOf(state.runs.at(-1));
-  if (failure) return ["alarm", "آخرین پشتیبان ناموفق بود.", failure, "آخرین اجرا ناموفق بود"];
-  if (!newest) return ["alarm", "هنوز پشتیبانی ندارید.", p.drive ? "اولین بار کل درایو خوانده می‌شود و چند ساعت طول می‌کشد. رایانه را روشن بگذارید." : "اولین بار همه پوشه‌ها خوانده می‌شوند.", "بدون نسخه"];
+  if (failure) return ["alarm", t`آخرین پشتیبان ناموفق بود.`, failure, t`آخرین اجرا ناموفق بود`];
+  if (!newest) return ["alarm", t`هنوز پشتیبانی ندارید.`, p.drive ? t`اولین بار کل درایو خوانده می‌شود و چند ساعت طول می‌کشد. رایانه را روشن بگذارید.` : t`اولین بار همه پوشه‌ها خوانده می‌شوند.`, t`بدون نسخه`];
   const days = daysAgo(timeOf(newest.name));
   return days > app.late
-    ? ["late", `${number.format(days)} روز است پشتیبان نگرفته‌اید.`, "", ago(days)]
-    : ["safe", `${ago(days)} ذخیره شد.`, "", `${ago(days)} ذخیره شد`];
+    ? ["late", t`${number.format(days)} روز است پشتیبان نگرفته‌اید.`, "", ago(days)]
+    : ["safe", t`${ago(days)} ذخیره شد.`, "", t`${ago(days)} ذخیره شد`];
 }
 
 const failureOf = (run) => run?.[1].match(/^FAILED: (.*)/)?.[1];
@@ -266,12 +268,17 @@ function numbersOf(run) {
 }
 
 function scheduleText(p) {
-  if (!p.repeat) return "زمان‌بندی خاموش است";
-  if (p.repeat === "event") return `هنگام ${EVENTS.filter(([event]) => p.on.includes(event)).map(([, persian]) => persian).join(" یا ")}، روزی یک بار`;
-  const days = { day: "هر روز", month: `روز ${number.format(p.date)} هر ماه میلادی` }[p.repeat]
-    ?? DAYS.filter(([short]) => p.days.includes(short)).map(([, persian]) => persian).join("، ");
-  const times = p.times.map(persianDigits).join(" و ");
-  return p.every ? `${days} از ساعت ${times}، هر ${number.format(p.every)} ساعت` : `${days} ساعت ${times}`;
+  if (!p.repeat) return t`زمان‌بندی خاموش است`;
+  if (p.repeat === "event") return t`هنگام ${EVENTS.filter(([event]) => p.on.includes(event)).map(([, name]) => name).join(t` یا `)}، روزی یک بار`;
+  const days = { day: t`هر روز`, month: t`روز ${number.format(p.date)} هر ماه میلادی` }[p.repeat]
+    ?? DAYS.filter(([short]) => p.days.includes(short)).map(([, name]) => name).join(t`، `);
+  const times = p.times.map(ownDigits).join(t` و `);
+  return p.every ? t`${days} از ساعت ${times}، هر ${number.format(p.every)} ساعت` : t`${days} ساعت ${times}`;
+}
+
+function keepText(p) {
+  const kept = p.keepDays ? t`${number.format(p.keep)} روز آخر می‌ماند` : t`${number.format(p.keep)} نسخه آخر می‌ماند`;
+  return p.maxGb ? t`${kept}، تا سقف ${number.format(p.maxGb)} گیگابایت` : kept;
 }
 
 /** Bars of what each run added, the newest at the right. */
@@ -302,9 +309,9 @@ function renderPlans() {
       spark(states.get(p.id)?.runs ?? []));
     button.dataset.tone = tone;
     if (p === plan) button.setAttribute("aria-current", "true");
-    const more = element("button", { className: "more", disabled: !!job, ariaLabel: `کارهای ${planName(p)}`,
+    const more = element("button", { className: "more", disabled: !!job, ariaLabel: t`کارهای ${planName(p)}`,
       onclick: () => openMenu(more.getBoundingClientRect(), planMenu(p)) }, icon("more"));
-    const row = element("li", { oncontextmenu: ({ clientX, clientY }) => job || openMenu({ right: clientX, bottom: clientY }, planMenu(p)) }, button, more);
+    const row = element("li", { oncontextmenu: ({ clientX, clientY }) => job || openMenu({ left: clientX, right: clientX, bottom: clientY }, planMenu(p)) }, button, more);
     row.dataset.tone = tone;
     return row;
   }));
@@ -326,19 +333,19 @@ function planMenu(p) {
     action();
   };
   return [
-    ["بررسی سلامت", at("home", () => start({ kind: "verify", image: s.image })), empty],
-    ["جست‌وجوی فایل‌ها", at("browse", () => $("search").focus()), empty],
-    ["باز کردن محل فایل", () => invoke("show_folder", { path: s.size ? s.image : p.to }), !s?.connected],
+    [t`بررسی سلامت`, at("home", () => start({ kind: "verify", image: s.image })), empty],
+    [t`جست‌وجوی فایل‌ها`, at("browse", () => $("search").focus()), empty],
+    [t`باز کردن محل فایل`, () => invoke("show_folder", { path: s.size ? s.image : p.to }), !s?.connected],
     null,
-    ["تغییر نام…", () => renamePlan(p), away],
-    ["کپی از تنظیمات", () => copyPlan(p)],
-    ["حذف چند نسخه…", at("home", () => {
+    [t`تغییر نام…`, () => renamePlan(p), away],
+    [t`کپی از تنظیمات`, () => copyPlan(p)],
+    [t`حذف چند نسخه…`, at("home", () => {
       marked = new Set();
       renderVersions();
     }), empty],
-    ["انتقال به جای دیگر…", () => movePlan(p), away],
+    [t`انتقال به جای دیگر…`, () => movePlan(p), away],
     null,
-    ["حذف…", () => deletePlan(p)],
+    [t`حذف…`, () => deletePlan(p)],
   ];
 }
 
@@ -350,11 +357,11 @@ function renderDisk() {
   if (!volume) return;
   const used = volume.size - volume.free;
   $("disk").querySelector("bdi").textContent = `${volume.letter}:`;
-  $("disk").querySelector("strong").textContent = `${size(volume.free)} خالی`;
+  $("disk").querySelector("strong").textContent = t`${size(volume.free)} خالی`;
   $("disk").querySelector(".track").style.setProperty("--p", used / volume.size);
   const [filled, total] = $("disk").lastElementChild.children;
-  filled.textContent = `${size(used)} پر`;
-  total.textContent = `از ${size(volume.size)}`;
+  filled.textContent = t`${size(used)} پر`;
+  total.textContent = t`از ${size(volume.size)}`;
 }
 
 /** Bytes that a backup reads: known for a drive, and for folders after the first backup. */
@@ -368,11 +375,11 @@ function renderEnds() {
     element("span", {}, element("strong", { textContent: name, dir }), element("small", { textContent: details }),
       path ? element("small", { textContent: path, dir: "ltr" }) : ""));
   const data = dataSize();
-  const bytes = data == null ? "" : `${size(data)} داده`;
-  if (plan.drive) card("end-source", "drive", `درایو \u2066${plan.source}:\u2069`, "rtl", bytes);
-  else card("end-source", "dir", plan.folders.length === 1 ? plan.folders[0].split("\\").at(-1) : `${number.format(plan.folders.length)} پوشه`, "auto", bytes, plan.folders.join("، "));
+  const bytes = data == null ? "" : t`${size(data)} داده`;
+  if (plan.drive) card("end-source", "drive", t`درایو \u2066${plan.source}:\u2069`, "auto", bytes);
+  else card("end-source", "dir", plan.folders.length === 1 ? plan.folders[0].split("\\").at(-1) : t`${number.format(plan.folders.length)} پوشه`, "auto", bytes, plan.folders.join(t`، `));
   const volume = volumeAt(plan.to);
-  const free = volume ? `${size(volume.free)} خالی از ${size(volume.size)}` : plan.to[1] === ":" ? "دیسک وصل نیست" : "پوشه شبکه";
+  const free = volume ? t`${size(volume.free)} خالی از ${size(volume.size)}` : plan.to[1] === ":" ? t`دیسک وصل نیست` : t`پوشه شبکه`;
   card("end-target", volume || plan.to[1] === ":" ? "dir" : "net", plan.to.split("\\").filter(Boolean).at(-1), "ltr", free, plan.to);
 }
 
@@ -380,14 +387,14 @@ function renderEnds() {
 function warningOf() {
   const target = plan && volumeAt(plan.to);
   if (!target) return null;
-  if (plan.drive && target.letter === plan.source) return ["same", "مقصد روی همان درایوی است که پشتیبانش گرفته می‌شود. پوشه‌ای روی دیسک دیگری انتخاب کنید."];
-  if (target.fs === "FAT32") return ["fat", "قالب دیسک مقصد FAT32 است و فایل بزرگ نمی‌پذیرد. دیسکی با قالب NTFS یا exFAT لازم است."];
+  if (plan.drive && target.letter === plan.source) return ["same", t`مقصد روی همان درایوی است که پشتیبانش گرفته می‌شود. پوشه‌ای روی دیسک دیگری انتخاب کنید.`];
+  if (target.fs === "FAT32") return ["fat", t`قالب دیسک مقصد FAT32 است و فایل بزرگ نمی‌پذیرد. دیسکی با قالب NTFS یا exFAT لازم است.`];
   const last = state?.runs?.map(numbersOf).findLast(Boolean);
   const needed = state?.backups?.length ? last?.added : dataSize();
-  if (needed > target.free) return ["space", `شاید در مقصد جا نشود: حدود ${size(needed)} داده و ${size(target.free)} جای خالی.`];
+  if (needed > target.free) return ["space", t`شاید در مقصد جا نشود: حدود ${size(needed)} داده و ${size(target.free)} جای خالی.`];
   const sources = plan.drive ? [plan.source] : plan.folders.map((path) => path[0].toUpperCase());
   const same = target.disk != null && drives.volumes.some((v) => sources.includes(v.letter) && v.disk === target.disk);
-  return same ? ["disk", "مقصد روی همان دیسک است. اگر دیسک خراب شود، اصل و پشتیبان با هم از دست می‌روند."] : null;
+  return same ? ["disk", t`مقصد روی همان دیسک است. اگر دیسک خراب شود، اصل و پشتیبان با هم از دست می‌روند.`] : null;
 }
 
 function renderWarning() {
@@ -413,20 +420,20 @@ function render() {
     // Windows keeps the schedule itself, so the two can differ.
     const same = !state || state.broken || state.scheduled === !!plan.repeat;
     $("timing").textContent = same
-      ? `${scheduleText(plan)}؛ ${number.format(plan.keep)} ${plan.keepDays ? "روز" : "نسخه"} آخر می‌ماند${plan.maxGb ? `، تا سقف ${number.format(plan.maxGb)} گیگابایت` : ""}`
-      : "زمان‌بندی ویندوز با تنظیمات یکی نیست. تنظیمات را باز کنید و دوباره ذخیره کنید.";
+      ? t`${scheduleText(plan)}؛ ${keepText(plan)}`
+      : t`زمان‌بندی ویندوز با تنظیمات یکی نیست. تنظیمات را باز کنید و دوباره ذخیره کنید.`;
   }
   const [tone, headline, detail, short] = status(plan, state);
   root.dataset.state = job ? "busy" : tone;
   $("headline").textContent = headline;
   $("detail").textContent = detail;
   $("detail").hidden = !detail;
-  $("detail").dir = detail && detail === failureOf(state?.runs.at(-1)) ? "ltr" : "rtl";
+  $("detail").dir = detail && detail === failureOf(state?.runs.at(-1)) ? "ltr" : "";
   $("condition").textContent = short;
   $("image").textContent = state?.image ?? "";
 
   const usable = state?.connected && state.backups.length > 0;
-  $("backup").textContent = plan ? "پشتیبان بگیر" : "پشتیبان تازه";
+  $("backup").textContent = plan ? t`پشتیبان بگیر` : t`پشتیبان تازه`;
   const refused = renderWarning();
   $("backup").disabled = !!plan && (!state?.connected || refused);
   $("verify").hidden = $("versions-title").hidden = !usable;
@@ -451,10 +458,10 @@ function renderFacts(usable) {
   const date = timeOf(newest.name);
   const last = state.runs.map(numbersOf).findLast(Boolean);
   $("facts").replaceChildren(
-    fact("آخرین نسخه", `${daysAgo(date) < 2 ? ago(daysAgo(date)) : `${weekday(date)} ${dayMonth(date)}`}، ${clock(date)}`),
-    fact("حجم این نسخه", size(newest.bytes)),
-    fact("فایل پشتیبان", size(state.size)),
-    fact("مدت آخرین اجرا", last ? duration(last.seconds) : "—"));
+    fact(t`آخرین نسخه`, t`${daysAgo(date) < 2 ? ago(daysAgo(date)) : dayOf(date)}، ${clock(date)}`),
+    fact(t`حجم این نسخه`, size(newest.bytes)),
+    fact(t`فایل پشتیبان`, size(state.size)),
+    fact(t`مدت آخرین اجرا`, last ? duration(last.seconds) : "—"));
 }
 
 function renderHistory() {
@@ -465,7 +472,7 @@ function renderHistory() {
   const top = Math.max(...added, 1);
   $("picked").textContent = "";
   $("history").replaceChildren(...runs.map((run, i) => {
-    const text = `${when(timeOf(run[0]))}، ${failureOf(run) ? "ناموفق" : size(added[i])}`;
+    const text = t`${when(timeOf(run[0]))}، ${failureOf(run) ? t`ناموفق` : size(added[i])}`;
     const bar = element("i", { className: failureOf(run) ? "failed" : "" });
     bar.style.height = `${(added[i] / top) * 100}%`;
     const button = element("button", { ariaLabel: text, onclick: () => show("report") }, bar);
@@ -483,12 +490,12 @@ function renderVersions() {
     const date = timeOf(backup.name);
     const actions = element("div");
     const showActions = () => actions.replaceChildren(
-      quiet("دیدن فایل‌ها", () => openVersion(backup.index)),
-      quiet("حذف", () => actions.replaceChildren(
-        element("span", { textContent: "برای همیشه حذف شود؟" }),
-        quiet("حذف شود", () => start({ kind: "delete", image: state.image, indexes: [backup.index] })),
-        quiet("نه", showActions))));
-    const day = element("strong", { textContent: `${weekday(date)} ${dayMonth(date)}` });
+      quiet(t`دیدن فایل‌ها`, () => openVersion(backup.index)),
+      quiet(t`حذف`, () => actions.replaceChildren(
+        element("span", { textContent: t`برای همیشه حذف شود؟` }),
+        quiet(t`حذف شود`, () => start({ kind: "delete", image: state.image, indexes: [backup.index] })),
+        quiet(t`نه`, showActions))));
+    const day = element("strong", { textContent: dayOf(date) });
     if (marked) {
       const tick = element("input", { type: "checkbox", checked: marked.has(backup.name), onchange: () => {
         if (tick.checked) marked.add(backup.name);
@@ -505,7 +512,7 @@ function renderVersions() {
 function renderMarked() {
   $("marked").hidden = !marked;
   $("compact").hidden = !!marked;
-  $("marked").firstElementChild.textContent = marked?.size ? `${number.format(marked.size)} نسخه انتخاب شده` : "نسخه‌هایی را که نمی‌خواهید انتخاب کنید";
+  $("marked").firstElementChild.textContent = marked?.size ? t`${number.format(marked.size)} نسخه انتخاب شده` : t`نسخه‌هایی را که نمی‌خواهید انتخاب کنید`;
   $("delete-marked").disabled = !marked?.size;
 }
 
@@ -515,8 +522,8 @@ $("unmark").onclick = () => {
 };
 $("delete-marked").onclick = async () => {
   const all = marked.size === state.backups.length;
-  const sure = await ask({ title: `${number.format(marked.size)} نسخه حذف شود؟`, ok: "حذف شود", danger: true,
-    text: `این کار برگشت ندارد.${all ? " همه نسخه‌ها انتخاب شده‌اند و هیچ نسخه‌ای نمی‌ماند." : ""}` });
+  const sure = await ask({ title: t`${number.format(marked.size)} نسخه حذف شود؟`, ok: t`حذف شود`, danger: true,
+    text: t`این کار برگشت ندارد.${all ? t` همه نسخه‌ها انتخاب شده‌اند و هیچ نسخه‌ای نمی‌ماند.` : ""}` });
   if (!sure) return;
   const names = marked;
   // A scheduled run may have changed the numbers of the versions meanwhile.
@@ -529,36 +536,36 @@ $("delete-marked").onclick = async () => {
 /* ---------- jobs ---------- */
 
 const JOBS = {
-  backup: ["در حال پشتیبان‌گیری", "پشتیبان گرفته و سلامتش بررسی شد.", "پشتیبان گرفته نشد."],
-  verify: ["در حال بررسی سلامت", "فایل پشتیبان سالم است.", "بررسی سلامت ناموفق بود."],
-  compact: ["در حال آزاد کردن فضا", "فضای نسخه‌های حذف‌شده آزاد شد.", "فضا آزاد نشد."],
-  delete: ["در حال حذف نسخه", "حذف شد. جای آن در فایل پشتیبان هنوز آزاد نشده است.", "نسخه حذف نشد."],
-  move: ["در حال انتقال پشتیبان", "پشتیبان به جای تازه رفت.", "پشتیبان منتقل نشد؛ فایل و زمان‌بندی سر جای قبلی است."],
-  rename: ["در حال تغییر نام", "نام پشتیبان عوض شد.", "نام پشتیبان عوض نشد."],
-  discard: ["در حال حذف پشتیبان", "پشتیبان و فایلش حذف شد.", "فایل پشتیبان حذف نشد."],
-  extract: ["در حال بازگرداندن فایل‌ها", "فایل‌ها بازگردانده شد.", "فایل‌ها بازگردانده نشد."],
-  schedule: ["در حال ذخیره زمان‌بندی", "زمان‌بندی ذخیره شد.", "زمان‌بندی ذخیره نشد."],
-  unschedule: ["در حال خاموش کردن زمان‌بندی", "زمان‌بندی خاموش شد.", "زمان‌بندی خاموش نشد."],
-  usb: ["در حال ساخت فلش نجات", "فلش نجات آماده است. یک بار رایانه را با آن روشن کنید تا مطمئن شوید.", "فلش نجات ساخته نشد."],
-  iso: ["در حال ساخت فایل ISO نجات", "فایل ISO آماده است. یک بار با آن رایانه یا ماشین مجازی را روشن کنید تا مطمئن شوید.", "فایل ISO ساخته نشد."],
+  backup: [t`در حال پشتیبان‌گیری`, t`پشتیبان گرفته و سلامتش بررسی شد.`, t`پشتیبان گرفته نشد.`],
+  verify: [t`در حال بررسی سلامت`, t`فایل پشتیبان سالم است.`, t`بررسی سلامت ناموفق بود.`],
+  compact: [t`در حال آزاد کردن فضا`, t`فضای نسخه‌های حذف‌شده آزاد شد.`, t`فضا آزاد نشد.`],
+  delete: [t`در حال حذف نسخه`, t`حذف شد. جای آن در فایل پشتیبان هنوز آزاد نشده است.`, t`نسخه حذف نشد.`],
+  move: [t`در حال انتقال پشتیبان`, t`پشتیبان به جای تازه رفت.`, t`پشتیبان منتقل نشد؛ فایل و زمان‌بندی سر جای قبلی است.`],
+  rename: [t`در حال تغییر نام`, t`نام پشتیبان عوض شد.`, t`نام پشتیبان عوض نشد.`],
+  discard: [t`در حال حذف پشتیبان`, t`پشتیبان و فایلش حذف شد.`, t`فایل پشتیبان حذف نشد.`],
+  extract: [t`در حال بازگرداندن فایل‌ها`, t`فایل‌ها بازگردانده شد.`, t`فایل‌ها بازگردانده نشد.`],
+  schedule: [t`در حال ذخیره زمان‌بندی`, t`زمان‌بندی ذخیره شد.`, t`زمان‌بندی ذخیره نشد.`],
+  unschedule: [t`در حال خاموش کردن زمان‌بندی`, t`زمان‌بندی خاموش شد.`, t`زمان‌بندی خاموش نشد.`],
+  usb: [t`در حال ساخت فلش نجات`, t`فلش نجات آماده است. یک بار رایانه را با آن روشن کنید تا مطمئن شوید.`, t`فلش نجات ساخته نشد.`],
+  iso: [t`در حال ساخت فایل ISO نجات`, t`فایل ISO آماده است. یک بار با آن رایانه یا ماشین مجازی را روشن کنید تا مطمئن شوید.`, t`فایل ISO ساخته نشد.`],
 };
 
 const PHASES = [
-  [/^Scanning/, "فهرست کردن فایل‌ها"],
-  [/^Archiving/, "ذخیره فایل‌ها"],
-  [/^Verifying/, "بررسی سلامت"],
-  [/^Copying file data/, "کپی فایل پشتیبان"],
-  [/^Extracting/, "بیرون آوردن فایل‌ها"],
-  [/^Copying WinPE/, "کپی فایل‌های راه‌انداز"],
-  [/^Adding BitLocker/, "افزودن BitLocker؛ چند دقیقه طول می‌کشد"],
-  [/^Writing the ISO/, "نوشتن فایل ISO"],
+  [/^Scanning/, t`فهرست کردن فایل‌ها`],
+  [/^Archiving/, t`ذخیره فایل‌ها`],
+  [/^Verifying/, t`بررسی سلامت`],
+  [/^Copying file data/, t`کپی فایل پشتیبان`],
+  [/^Extracting/, t`بیرون آوردن فایل‌ها`],
+  [/^Copying WinPE/, t`کپی فایل‌های راه‌انداز`],
+  [/^Adding BitLocker/, t`افزودن BitLocker؛ چند دقیقه طول می‌کشد`],
+  [/^Writing the ISO/, t`نوشتن فایل ISO`],
 ];
-const UNITS = { bytes: "بایت", KiB: "کیلوبایت", MiB: "مگابایت", GiB: "گیگابایت", TiB: "ترابایت" };
+const UNITS = { bytes: t`بایت`, KiB: t`کیلوبایت`, MiB: t`مگابایت`, GiB: t`گیگابایت`, TiB: t`ترابایت` };
 const bytesIn = (amount, unit) => amount * 1024 ** Object.keys(UNITS).indexOf(unit);
 
 /** `after` runs if the job succeeds; `kind` names its texts in JOBS. */
 async function start(request, after, kind = request.kind) {
-  if (job) return note("یک کار دیگر هنوز در حال انجام است.");
+  if (job) return note(t`یک کار دیگر هنوز در حال انجام است.`);
   $("note").hidden = true;
   $("shutdown").checked = false;
   job = { kind, request, after, title: JOBS[kind][0], text: "", phase: "", percent: null, samples: [] };
@@ -581,10 +588,10 @@ listen("job", ({ payload: line }) => {
   if (progress) {
     const [, done, doneUnit, total, totalUnit, percent] = progress;
     job.percent = Number(percent);
-    job.text = `${persianDigits(done)}${doneUnit === totalUnit ? "" : ` ${UNITS[doneUnit]}`} از ${persianDigits(total)} ${UNITS[totalUnit]}`;
+    job.text = t`${ownDigits(done)}${doneUnit === totalUnit ? "" : ` ${UNITS[doneUnit]}`} از ${ownDigits(total)} ${UNITS[totalUnit]}`;
     sample(bytesIn(Number(done), doneUnit));
   } else if (scanned) {
-    job.text = `${number.format(scanned[3])} فایل، ${persianDigits(scanned[1])} ${UNITS[scanned[2]]}`;
+    job.text = t`${number.format(scanned[3])} فایل، ${ownDigits(scanned[1])} ${UNITS[scanned[2]]}`;
   }
   renderProgress();
 });
@@ -603,13 +610,13 @@ function remaining() {
   const seconds = (Date.now() - job.since) / 1000;
   if (seconds < 20 || job.percent < 2) return "—";
   const minutes = Math.ceil((seconds * (100 - job.percent)) / job.percent / 60);
-  return minutes < 60 ? `${number.format(minutes)} دقیقه` : `${number.format(Math.round(minutes / 6) / 10)} ساعت`;
+  return minutes < 60 ? t`${number.format(minutes)} دقیقه` : t`${number.format(Math.round(minutes / 6) / 10)} ساعت`;
 }
 
 function renderProgress() {
   if (!job) return;
   const known = job.percent != null;
-  $("condition").textContent = known ? `${job.title}، ${number.format(job.percent)}٪` : job.title;
+  $("condition").textContent = known ? t`${job.title}، ${number.format(job.percent)}٪` : job.title;
   $("job-title").textContent = job.title;
   $("percent").hidden = document.querySelector(".now dl").hidden = !known;
   $("percent").firstElementChild.textContent = number.format(job.percent ?? 0);
@@ -619,7 +626,7 @@ function renderProgress() {
   if (known) $("left").textContent = remaining();
 
   const steps = job.kind === "backup" ? PHASES.slice(0, job.request.plan.verify ? 3 : 2).map(([, name]) => name)
-    : job.kind === "move" && job.phase ? ["کپی فایل پشتیبان", "بررسی سلامت"] : [];
+    : job.kind === "move" && job.phase ? [t`کپی فایل پشتیبان`, t`بررسی سلامت`] : [];
   const step = steps.indexOf(job.phase);
   $("steps").replaceChildren(...steps.map((name, i) => element("li", { textContent: name, className: i < step ? "done" : i === step ? "active" : "" })));
   renderSpeed();
@@ -628,7 +635,7 @@ function renderProgress() {
 function renderSpeed() {
   const samples = job.samples.slice(1);
   $("speed").hidden = samples.length < 2;
-  $("rate").textContent = samples.length ? `${size(samples.at(-1).speed)} در ثانیه` : "—";
+  $("rate").textContent = samples.length ? t`${size(samples.at(-1).speed)} در ثانیه` : "—";
   if (samples.length < 2) return;
   const [first, last] = [samples[0], samples.at(-1)];
   const span = Math.max(last.at - first.at, 60_000);
@@ -641,12 +648,12 @@ function renderSpeed() {
   const points = samples.map((s) => `${(((s.at - first.at) / span) * 1000).toFixed(1)} ${y(s.speed)}`);
   const end = points.at(-1).split(" ")[0];
   const [text, chart] = [$("speed").querySelector("span"), $("speed").querySelector(".chart")];
-  text.textContent = `میانگین ${size(((last.done - job.samples[0].done) / (last.at - job.samples[0].at)) * 1000)}، بیشترین ${size(most)} در ثانیه`;
+  text.textContent = t`میانگین ${size(((last.done - job.samples[0].done) / (last.at - job.samples[0].at)) * 1000)}، بیشترین ${size(most)} در ثانیه`;
   chart.innerHTML = `<svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
     ${lines.map((line) => `<path class="grid" d="M0 ${y(line)}H1000"/>`).join("")}
     <path class="area" d="M${points.join("L")}L${end} 200L0 200Z"/><path class="line" d="M${points.join("L")}"/></svg>`;
   for (const line of lines) {
-    const label = element("span", { textContent: size(line), dir: "rtl" });
+    const label = element("span", { textContent: size(line), dir: "auto" });
     label.style.top = `${y(line) / 2}%`;
     chart.append(label);
   }
@@ -656,16 +663,16 @@ listen("job-end", async ({ payload: [ok, output] }) => {
   const { kind, request, after, cancelled } = job;
   job = null;
   if (ok) after?.();
-  if (cancelled) note("کار لغو شد. نسخه‌های قبلی دست نخورده‌اند.");
+  if (cancelled) note(t`کار لغو شد. نسخه‌های قبلی دست نخورده‌اند.`);
   else if (!ok) failed(JOBS[kind][2], output);
   else if (kind === "extract") {
     choose(null);
-    note(JOBS[kind][1], "", ["باز کردن پوشه", () => invoke("show_folder", { path: request.to })]);
-  } else if (kind === "delete") note(JOBS[kind][1], "", ["آزاد کردن فضا", () => start({ kind: "compact", image: request.image })]);
+    note(JOBS[kind][1], "", [t`باز کردن پوشه`, () => invoke("show_folder", { path: request.to })]);
+  } else if (kind === "delete") note(JOBS[kind][1], "", [t`آزاد کردن فضا`, () => start({ kind: "compact", image: request.image })]);
   else note(JOBS[kind][1]);
   if ($("shutdown").checked && !cancelled) {
     invoke("shutdown", { on: true });
-    note(`${JOBS[kind][ok ? 1 : 2]} رایانه یک دقیقه دیگر خاموش می‌شود.`, "", ["خاموش نشود", () => {
+    note(t`${JOBS[kind][ok ? 1 : 2]} رایانه یک دقیقه دیگر خاموش می‌شود.`, "", [t`خاموش نشود`, () => {
       invoke("shutdown", { on: false });
       $("note").hidden = true;
     }]);
@@ -677,7 +684,7 @@ listen("job-end", async ({ payload: [ok, output] }) => {
 
 // Days may have passed next to the clock.
 listen("shown", () => job || refresh());
-listen("close-refused", () => note("کار هنوز تمام نشده است. پنجره را کوچک کنید، یا اول کار را لغو کنید."));
+listen("close-refused", () => note(t`کار هنوز تمام نشده است. پنجره را کوچک کنید، یا اول کار را لغو کنید.`));
 
 /* ---------- files ---------- */
 
@@ -701,7 +708,7 @@ function choose(path, on) {
   else if (on) chosen.add(path);
   else chosen.delete(path);
   $("chosen").hidden = !chosen.size;
-  $("chosen").firstElementChild.textContent = `${number.format(chosen.size)} مورد انتخاب شد`;
+  $("chosen").firstElementChild.textContent = t`${number.format(chosen.size)} مورد انتخاب شد`;
 }
 
 async function renderFiles() {
@@ -711,7 +718,7 @@ async function renderFiles() {
   $("version").parentElement.hidden = $("crumbs").hidden = !usable;
   if (!usable) {
     $("chosen").hidden = true;
-    box.replaceChildren(element("p", { className: "empty", textContent: job ? "تا پایان کار جاری، نسخه‌ها باز نمی‌شوند." : "هنوز نسخه‌ای برای دیدن نیست. اول از صفحه خانه پشتیبان بگیرید." }));
+    box.replaceChildren(element("p", { className: "empty", textContent: job ? t`تا پایان کار جاری، نسخه‌ها باز نمی‌شوند.` : t`هنوز نسخه‌ای برای دیدن نیست. اول از صفحه خانه پشتیبان بگیرید.` }));
     return;
   }
   if (!backups.some((b) => b.index === version)) version = backups.at(-1).index;
@@ -721,25 +728,25 @@ async function renderFiles() {
   const search = $("search").value.trim();
   renderCrumbs(search);
   const mine = ++request;
-  const waiting = setTimeout(() => box.replaceChildren(element("p", { className: "empty", textContent: "در حال خواندن فهرست فایل‌ها…" })), 250);
+  const waiting = setTimeout(() => box.replaceChildren(element("p", { className: "empty", textContent: t`در حال خواندن فهرست فایل‌ها…` })), 250);
   try {
     const files = await invoke("files", { image: state.image, index: version, folder, search });
     if (mine !== request) return;
     const rows = files.map((file) => fileRow(file, !!search));
-    if (!rows.length) rows.push(element("p", { className: "empty", textContent: search ? "فایلی با این نام پیدا نشد." : "این پوشه خالی است." }));
-    if (search && files.length === 500) rows.push(element("p", { className: "empty", textContent: "۵۰۰ مورد اول نشان داده شد. نام دقیق‌تری بنویسید." }));
+    if (!rows.length) rows.push(element("p", { className: "empty", textContent: search ? t`فایلی با این نام پیدا نشد.` : t`این پوشه خالی است.` }));
+    if (search && files.length === 500) rows.push(element("p", { className: "empty", textContent: t`۵۰۰ مورد اول نشان داده شد. نام دقیق‌تری بنویسید.` }));
     box.replaceChildren(...rows);
     box.scrollTop = 0;
   } catch (error) {
     if (mine === request) box.replaceChildren();
-    failed("فهرست فایل‌ها خوانده نشد.", error);
+    failed(t`فهرست فایل‌ها خوانده نشد.`, error);
   } finally {
     clearTimeout(waiting);
   }
 }
 
 function renderCrumbs(search) {
-  if (search) return $("crumbs").replaceChildren(element("button", { textContent: "پایان جست‌وجو", onclick: () => goTo("\\") }));
+  if (search) return $("crumbs").replaceChildren(element("button", { textContent: t`پایان جست‌وجو`, onclick: () => goTo("\\") }));
   const parts = folder.split("\\").filter(Boolean);
   const crumbs = [element("button", { textContent: planName(plan), dir: "auto", onclick: () => goTo("\\") })];
   parts.forEach((part, i) => crumbs.push(icon("next"),
@@ -756,7 +763,7 @@ function goTo(path) {
 function fileRow(file, withFolder) {
   const cut = file.path.lastIndexOf("\\");
   const name = file.path.slice(cut + 1);
-  const check = element("input", { type: "checkbox", checked: chosen.has(file.path), ariaLabel: `انتخاب ${name}` });
+  const check = element("input", { type: "checkbox", checked: chosen.has(file.path), ariaLabel: t`انتخاب ${name}` });
   check.onchange = () => choose(file.path, check.checked);
   const label = element("button", { className: "name", title: name },
     element("bdi", { textContent: name, dir: "ltr" })); // as Explorer shows it
@@ -773,30 +780,30 @@ function renderReport() {
   const rows = [...(state?.runs ?? [])].reverse().map((run) => {
     const failure = failureOf(run);
     const row = element("div", { className: failure ? "run failed" : "run" },
-      element("strong", { textContent: `${failure ? "ناموفق" : "انجام شد"}، ${when(timeOf(run[0]))}` }));
+      element("strong", { textContent: t`${failure ? t`ناموفق` : t`انجام شد`}، ${when(timeOf(run[0]))}` }));
     if (failure) row.append(element("p", { textContent: failure, dir: "ltr" }));
     const numbers = numbersOf(run);
     if (numbers) {
-      row.append(element("dl", {}, fact("به فایل اضافه شد", size(numbers.added)), fact("حجم این نسخه", size(numbers.data)),
-        fact("مدت", duration(numbers.seconds)), fact("فضای آزادشده", numbers.freed ? size(numbers.freed) : "—")));
+      row.append(element("dl", {}, fact(t`به فایل اضافه شد`, size(numbers.added)), fact(t`حجم این نسخه`, size(numbers.data)),
+        fact(t`مدت`, duration(numbers.seconds)), fact(t`فضای آزادشده`, numbers.freed ? size(numbers.freed) : "—")));
     }
     return row;
   });
-  if (!rows.length) rows.push(element("p", { className: "empty", textContent: "هنوز اجرایی ثبت نشده است." }));
+  if (!rows.length) rows.push(element("p", { className: "empty", textContent: t`هنوز اجرایی ثبت نشده است.` }));
   $("runs").replaceChildren(...rows);
 }
 
 function duration(seconds) {
-  if (seconds < 60) return `${number.format(seconds)} ثانیه`;
+  if (seconds < 60) return t`${number.format(seconds)} ثانیه`;
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${number.format(minutes)} دقیقه`;
-  return `${number.format(Math.floor(minutes / 60))} ساعت و ${number.format(minutes % 60)} دقیقه`;
+  if (minutes < 60) return t`${number.format(minutes)} دقیقه`;
+  return t`${number.format(Math.floor(minutes / 60))} ساعت و ${number.format(minutes % 60)} دقیقه`;
 }
 
 /* ---------- settings ---------- */
 
 /** What is being edited; `plan` changes only when it is saved. */
-let draft = null;
+let draft = JSON.parse(sessionStorage.draft ?? "null"); // left by a change of the language
 
 const options = (select, pairs, value) => {
   select.replaceChildren(...pairs.map(([v, text]) => new Option(text, v)));
@@ -818,12 +825,12 @@ function choices(box, type, pairs, isOn, onchange, redraw = renderSettings) {
 function renderSettings() {
   draft ??= structuredClone(plan);
   const ofFolders = !draft.drive;
-  document.querySelector("#settings h1").textContent = draft.isNew ? "پشتیبان تازه" : `تنظیمات ${draft.id === draft.source ? "درایو " : ""}${planName(draft)}`;
+  document.querySelector("#settings h1").textContent = draft.isNew ? t`پشتیبان تازه` : t`تنظیمات ${draft.id === draft.source ? t`درایو ` : ""}${planName(draft)}`;
 
   // The image file and the task are named after it, so it stays once it is saved.
   const kind = document.querySelector("#set-kind .choices");
   kind.hidden = !draft.isNew;
-  choices(kind, "radio", [["folders", "چند پوشه"], ["drive", "کل یک درایو"]], (value) => ofFolders === (value === "folders"), (value) => changeSource(() => {
+  choices(kind, "radio", [["folders", t`چند پوشه`], ["drive", t`کل یک درایو`]], (value) => ofFolders === (value === "folders"), (value) => changeSource(() => {
     const { drive, source, folders, keep, keepDays, compact } = structuredClone(value === "drive" ? DRIVE_PLAN : FOLDER_PLAN);
     Object.assign(draft, { drive, source: source && (driveLetters()[0] ?? source), folders, keep, keepDays, compact });
   }));
@@ -833,17 +840,17 @@ function renderSettings() {
   $("set-kind").hidden = !ofFolders && !draft.isNew;
   $("set-name").parentElement.hidden = !draft.isNew;
   $("set-name").value = draft.id;
-  $("set-name").placeholder = ofFolders ? "مثلاً MySource" : `اختیاری؛ وگرنه ${draft.source}`;
+  $("set-name").placeholder = ofFolders ? t`مثلاً MySource` : t`اختیاری؛ وگرنه ${draft.source}`;
   $("folders").replaceChildren(...draft.folders.map((path, i) => element("li", {}, icon("dir"), element("bdi", { textContent: path, dir: "ltr" }),
-    quiet("برداشتن", () => {
+    quiet(t`برداشتن`, () => {
       draft.folders.splice(i, 1);
       renderSettings();
     }))));
 
-  $("set-to").firstElementChild.textContent = draft.to || "انتخاب پوشه…";
-  $("set-to").firstElementChild.dir = draft.to ? "ltr" : "rtl";
+  $("set-to").firstElementChild.textContent = draft.to || t`انتخاب پوشه…`;
+  $("set-to").firstElementChild.dir = draft.to ? "ltr" : "";
 
-  choices($("set-repeat"), "radio", [["", "خاموش"], ["day", "هر روز"], ["week", "روزهای هفته"], ["month", "ماهی یک روز"], ["event", "با رویداد"]],
+  choices($("set-repeat"), "radio", [["", t`خاموش`], ["day", t`هر روز`], ["week", t`روزهای هفته`], ["month", t`ماهی یک روز`], ["event", t`با رویداد`]],
     (value) => draft.repeat === value, (value) => {
       draft.repeat = value;
       draft.date = value === "month" ? 1 : null;
@@ -857,8 +864,8 @@ function renderSettings() {
   });
   $("set-pace").parentElement.hidden = $("set-wake").parentElement.hidden = byEvent;
   $("when-hint").textContent = byEvent
-    ? "روزی یک پشتیبان گرفته می‌شود. اگر دیسک پشتیبان وصل نباشد کاری انجام نمی‌شود و پیامی هم نمی‌آید."
-    : "پشتیبان وقتی گرفته می‌شود که وارد ویندوز شده باشید. اگر رایانه سر ساعت خاموش باشد، پس از روشن شدن انجام می‌شود.";
+    ? t`روزی یک پشتیبان گرفته می‌شود. اگر دیسک پشتیبان وصل نباشد کاری انجام نمی‌شود و پیامی هم نمی‌آید.`
+    : t`پشتیبان وقتی گرفته می‌شود که وارد ویندوز شده باشید. اگر رایانه سر ساعت خاموش باشد، پس از روشن شدن انجام می‌شود.`;
   $("set-when").hidden = !draft.repeat;
   $("set-days").hidden = draft.repeat !== "week";
   choices($("set-days"), "checkbox", DAYS, (day) => draft.days.includes(day), (day, on) => {
@@ -866,7 +873,7 @@ function renderSettings() {
   });
   $("set-date").hidden = draft.repeat !== "month";
   options($("set-date").firstElementChild, Array.from({ length: 28 }, (_, i) => [i + 1, number.format(i + 1)]), draft.date ?? 1);
-  options($("set-pace"), [["1", "یک بار"], ["2", "دو بار"], ...[1, 2, 3, 4, 6, 8, 12].map((n) => [`every ${n}`, `هر ${number.format(n)} ساعت، از`])],
+  options($("set-pace"), [["1", t`یک بار`], ["2", t`دو بار`], ...[1, 2, 3, 4, 6, 8, 12].map((n) => [`every ${n}`, t`هر ${number.format(n)} ساعت، از`])],
     draft.every ? `every ${draft.every}` : String(draft.times.length));
   $("time-1").value = draft.times[0];
   $("time-2").parentElement.hidden = draft.times.length < 2;
@@ -880,11 +887,11 @@ function renderSettings() {
   $("set-compact").checked = draft.compact;
   $("set-verify").checked = draft.verify;
 
-  options($("set-retry"), [0, 1, 2, 3, 5, 10].map((n) => [n, n ? `${number.format(n)} بار دیگر تلاش کن` : "دوباره تلاش نکن"]), draft.retry);
-  options($("set-retry-wait"), [1, 5, 15, 30, 60].map((n) => [n, `${number.format(n)} دقیقه`]), draft.retryWait);
+  options($("set-retry"), [0, 1, 2, 3, 5, 10].map((n) => [n, n ? t`${number.format(n)} بار دیگر تلاش کن` : t`دوباره تلاش نکن`]), draft.retry);
+  options($("set-retry-wait"), [1, 5, 15, 30, 60].map((n) => [n, t`${number.format(n)} دقیقه`]), draft.retryWait);
   $("set-retry-wait").parentElement.hidden = !draft.retry;
   $("set-shutdown").checked = draft.shutdown;
-  options($("set-compression"), [["none", "بدون فشرده‌سازی"], ["fast", "کم و سریع"], ["normal", "معمولی"], ["high", "زیاد و خیلی کند"]], draft.compression);
+  options($("set-compression"), [["none", t`بدون فشرده‌سازی`], ["fast", t`کم و سریع`], ["normal", t`معمولی`], ["high", t`زیاد و خیلی کند`]], draft.compression);
   $("set-compression").disabled = !draft.isNew && draft.to === plan.to && state?.size > 0;
   $("set-low").checked = draft.lowPriority;
 
@@ -893,8 +900,8 @@ function renderSettings() {
   $("exclude-remove").disabled = true;
   $("suggest").hidden = suggested().every((pattern) => draft.exclude.includes(pattern));
   document.querySelector("#suggest").parentElement.nextElementSibling.textContent = !ofFolders
-    ? "ردیف‌های کم‌رنگ هیچ‌وقت ذخیره نمی‌شوند."
-    : draft.folders.length > 1 ? "وقتی چند پوشه دارید فقط نام یا الگو می‌شود نوشت، نه مسیر." : "";
+    ? t`ردیف‌های کم‌رنگ هیچ‌وقت ذخیره نمی‌شوند.`
+    : draft.folders.length > 1 ? t`وقتی چند پوشه دارید فقط نام یا الگو می‌شود نوشت، نه مسیر.` : "";
   $("set-before").value = draft.before;
   $("set-after").value = draft.after;
   $("remove-plan").hidden = !!draft.isNew;
@@ -929,12 +936,12 @@ const excludeRoot = (p) => (p.drive ? `${p.source}:` : p.folders.length === 1 ? 
 
 /** The same rules as in the program, to refuse a wrong line at once and not at the next backup. */
 function excludeProblem(p, pattern) {
-  if (/["<>|]/.test(pattern) || !pattern.replace(/[*?.\\]/g, "")) return `«${pattern}» نام یا الگوی درستی نیست.`;
-  if (!pattern.includes("\\")) return pattern.includes(":") ? `«${pattern}» نام یا الگوی درستی نیست.` : null;
+  if (/["<>|]/.test(pattern) || !pattern.replace(/[*?.\\]/g, "")) return t`«${pattern}» نام یا الگوی درستی نیست.`;
+  if (!pattern.includes("\\")) return pattern.includes(":") ? t`«${pattern}» نام یا الگوی درستی نیست.` : null;
   const root = excludeRoot(p);
-  if (!root) return "وقتی چند پوشه دارید، در بخش «چه چیزی ذخیره نشود» فقط نام یا الگو بنویسید، نه مسیر.";
+  if (!root) return t`وقتی چند پوشه دارید، در بخش «چه چیزی ذخیره نشود» فقط نام یا الگو بنویسید، نه مسیر.`;
   const inside = /^\\[^\\]/.test(pattern) || pattern.toLowerCase().startsWith(`${root.toLowerCase()}\\`);
-  return inside ? null : `\u2068${pattern}\u2069 داخل \u2066${root}\u2069 نیست.`;
+  return inside ? null : t`\u2068${pattern}\u2069 داخل \u2066${root}\u2069 نیست.`;
 }
 
 function leaveOut(patterns) {
@@ -953,19 +960,19 @@ function timeIn(text) {
 
 /** `old` is the backup that gets a new name. */
 function nameProblem(p, old = p.isNew ? null : plan) {
-  if ((!p.drive || p.id !== p.source) && (p.id.length < 2 || /[<>:"/\\|?*]|\.$/.test(p.id))) return "برای این پشتیبان یک نام ساده با دست‌کم دو حرف بنویسید.";
-  return plans.some((other) => other !== old && other.id.toLowerCase() === p.id.toLowerCase()) ? `پشتیبانی به نام ${planName(p)} از قبل هست.` : null;
+  if ((!p.drive || p.id !== p.source) && (p.id.length < 2 || /[<>:"/\\|?*]|\.$/.test(p.id))) return t`برای این پشتیبان یک نام ساده با دست‌کم دو حرف بنویسید.`;
+  return plans.some((other) => other !== old && other.id.toLowerCase() === p.id.toLowerCase()) ? t`پشتیبانی به نام ${planName(p)} از قبل هست.` : null;
 }
 
 function problemOf(p) {
-  const problem = nameProblem(p) ?? (!p.drive && !p.folders.length ? "دست‌کم یک پوشه اضافه کنید." : null)
+  const problem = nameProblem(p) ?? (!p.drive && !p.folders.length ? t`دست‌کم یک پوشه اضافه کنید.` : null)
     ?? p.exclude.map((pattern) => excludeProblem(p, pattern)).find(Boolean);
   if (problem) return problem;
-  if (!p.to) return "جای ذخیره پشتیبان را انتخاب کنید.";
-  if (p.maxGb != null && !(Number.isInteger(p.maxGb) && p.maxGb > 0)) return "سقف حجم را با یک عدد مثل ۵۰ بنویسید، یا خالی بگذارید.";
-  if (p.repeat === "week" && !p.days.length) return "دست‌کم یک روز هفته را انتخاب کنید.";
-  if (p.repeat === "event" && !p.on.length) return "دست‌کم یک رویداد را انتخاب کنید.";
-  if (p.repeat && !p.on.length && !p.times.every(timeIn)) return "ساعت را مثل 20:30 بنویسید.";
+  if (!p.to) return t`جای ذخیره پشتیبان را انتخاب کنید.`;
+  if (p.maxGb != null && !(Number.isInteger(p.maxGb) && p.maxGb > 0)) return t`سقف حجم را با یک عدد مثل ۵۰ بنویسید، یا خالی بگذارید.`;
+  if (p.repeat === "week" && !p.days.length) return t`دست‌کم یک روز هفته را انتخاب کنید.`;
+  if (p.repeat === "event" && !p.on.length) return t`دست‌کم یک رویداد را انتخاب کنید.`;
+  if (p.repeat && !p.on.length && !p.times.every(timeIn)) return t`ساعت را مثل 20:30 بنویسید.`;
   return null;
 }
 
@@ -984,7 +991,7 @@ function savePlan() {
   if (saved.repeat) return start({ kind: "schedule", plan: saved }, store);
   if (!isNew && state?.scheduled) return start({ kind: "unschedule", plan: saved }, store);
   store();
-  note("تنظیمات ذخیره شد.");
+  note(t`تنظیمات ذخیره شد.`);
   refresh();
   show("home");
 }
@@ -1009,9 +1016,9 @@ function changePlan(p, next, kind) {
 }
 
 async function renamePlan(p) {
-  const answer = await ask({ title: `نام تازه ${planName(p)}`, ok: "تغییر نام", value: p.id === p.source ? "" : p.id,
-    placeholder: p.drive ? `خالی یعنی ${p.source}` : "",
-    text: "نام فایل پشتیبان، زمان‌بندی و سابقه اجراها هم عوض می‌شود." });
+  const answer = await ask({ title: t`نام تازه ${planName(p)}`, ok: t`تغییر نام`, value: p.id === p.source ? "" : p.id,
+    placeholder: p.drive ? t`خالی یعنی ${p.source}` : "",
+    text: t`نام فایل پشتیبان، زمان‌بندی و سابقه اجراها هم عوض می‌شود.` });
   const next = { ...p, id: answer?.value || p.source || p.id };
   if (!answer || next.id === p.id) return;
   const problem = nameProblem(next, p);
@@ -1020,20 +1027,20 @@ async function renamePlan(p) {
 }
 
 async function movePlan(p) {
-  const to = await chooseFolder("جای تازه فایل پشتیبان");
+  const to = await chooseFolder(t`جای تازه فایل پشتیبان`);
   if (to && to !== p.to) changePlan(p, { ...p, to }, "move");
 }
 
 async function deletePlan(p) {
   const s = states.get(p.id);
   const file = s?.connected && s.size > 0;
-  const answer = await ask({ title: `حذف ${planName(p)}`, ok: "حذف", danger: true,
-    text: "پشتیبان و زمان‌بندی‌اش از فهرست برداشته می‌شود. تا گزینه زیر را نزنید، فایل پشتیبان روی دیسک می‌ماند.",
-    check: file ? `فایل پشتیبان (${size(s.size)}) هم حذف شود` : "" });
+  const answer = await ask({ title: t`حذف ${planName(p)}`, ok: t`حذف`, danger: true,
+    text: t`پشتیبان و زمان‌بندی‌اش از فهرست برداشته می‌شود. تا گزینه زیر را نزنید، فایل پشتیبان روی دیسک می‌ماند.`,
+    check: file ? t`فایل پشتیبان (${size(s.size)}) هم حذف شود` : "" });
   if (!answer) return;
   if (answer.checked) {
-    const sure = await ask({ title: "فایل پشتیبان برای همیشه حذف شود؟", ok: "برای همیشه حذف شود", danger: true,
-      text: `\u2068${s.image}\u2069 با ${number.format(s.backups.length)} نسخه پاک می‌شود. به سطل بازیافت نمی‌رود و برگشت ندارد.` });
+    const sure = await ask({ title: t`فایل پشتیبان برای همیشه حذف شود؟`, ok: t`برای همیشه حذف شود`, danger: true,
+      text: t`\u2068${s.image}\u2069 با ${number.format(s.backups.length)} نسخه پاک می‌شود. به سطل بازیافت نمی‌رود و برگشت ندارد.` });
     if (!sure) return;
   }
   const remove = () => {
@@ -1054,12 +1061,12 @@ $("set-drive").lastElementChild.onchange = (event) => {
 };
 $("set-name").oninput = () => (draft.id = $("set-name").value.trim());
 $("add-folder").onclick = async () => {
-  const added = await dialog.open({ directory: true, multiple: true, title: "پوشه‌هایی که ذخیره می‌شوند" });
+  const added = await dialog.open({ directory: true, multiple: true, title: t`پوشه‌هایی که ذخیره می‌شوند` });
   draft.folders = [...new Set([...draft.folders, ...(added ?? [])])];
   renderSettings();
 };
 $("set-to").onclick = async () => {
-  draft.to = (await chooseFolder("پوشه پشتیبان")) ?? draft.to;
+  draft.to = (await chooseFolder(t`پوشه پشتیبان`)) ?? draft.to;
   renderSettings();
 };
 $("set-date").firstElementChild.onchange = (event) => (draft.date = Number(event.target.value));
@@ -1096,16 +1103,16 @@ $("exclude-remove").onclick = () => {
 $("exclude-add").onclick = () => {
   const root = excludeRoot(draft);
   const pick = (directory) => async () => {
-    const paths = await dialog.open({ directory, multiple: true, defaultPath: `${root}\\`, title: "چه چیزی ذخیره نشود" });
+    const paths = await dialog.open({ directory, multiple: true, defaultPath: `${root}\\`, title: t`چه چیزی ذخیره نشود` });
     if (paths) leaveOut(paths);
   };
   const write = async () => {
-    const answer = await ask({ title: "چه چیزی ذخیره نشود", ok: "افزودن", value: "", dir: "ltr", placeholder: "*.tmp",
-      text: root ? "یک نام یا الگو، مثل \u2066*.log\u2069 یا node_modules، یا یک مسیر." : "یک نام یا الگو، مثل \u2066*.log\u2069 یا node_modules." });
+    const answer = await ask({ title: t`چه چیزی ذخیره نشود`, ok: t`افزودن`, value: "", dir: "ltr", placeholder: "*.tmp",
+      text: root ? t`یک نام یا الگو، مثل \u2066*.log\u2069 یا node_modules، یا یک مسیر.` : t`یک نام یا الگو، مثل \u2066*.log\u2069 یا node_modules.` });
     if (answer?.value) leaveOut([answer.value.replaceAll("/", "\\").replace(/(.)\\$/, "$1")]);
   };
   if (!root) return write();
-  openMenu($("exclude-add").getBoundingClientRect(), [["پوشه…", pick(true)], ["فایل…", pick(false)], ["نام یا الگو…", write]]);
+  openMenu($("exclude-add").getBoundingClientRect(), [[t`پوشه…`, pick(true)], [t`فایل…`, pick(false)], [t`نام یا الگو…`, write]]);
 };
 $("set-before").oninput = () => (draft.before = $("set-before").value.trim());
 $("set-after").oninput = () => (draft.after = $("set-after").value.trim());
@@ -1132,16 +1139,16 @@ function renderSticks() {
   const rows = sticks.map((d) => {
     const used = holdsBackups.includes(d.number);
     const volumes = drives.volumes.filter((v) => v.disk === d.number)
-      .map((v) => `${v.letter}: ${v.label} (${size(v.size - v.free)} پر)`).join("، ");
+      .map((v) => t`${v.letter}: ${v.label} (${size(v.size - v.free)} پر)`).join(t`، `);
     const input = element("input", { type: "radio", name: "stick", disabled: used, checked: d === stick });
     input.onchange = () => {
       stick = d;
       renderErase();
     };
-    return element("label", { className: "choice" }, input, element("span", {}, element("bdi", { textContent: d.model || "USB" }), `، ${size(d.size)}`,
-      element("small", { textContent: used ? "دیسک پشتیبان شماست؛ قابل انتخاب نیست." : volumes || "بدون درایو" })));
+    return element("label", { className: "choice" }, input, element("span", {}, element("bdi", { textContent: d.model || "USB" }), t`، ${size(d.size)}`,
+      element("small", { textContent: used ? t`دیسک پشتیبان شماست؛ قابل انتخاب نیست.` : volumes || t`بدون درایو` })));
   });
-  if (!rows.length) rows.push(element("p", { className: "lead", textContent: "فلشی وصل نیست. وصل کنید؛ خودش این‌جا دیده می‌شود." }));
+  if (!rows.length) rows.push(element("p", { className: "lead", textContent: t`فلشی وصل نیست. وصل کنید؛ خودش این‌جا دیده می‌شود.` }));
   $("sticks").replaceChildren(...rows);
   renderErase();
 }
@@ -1149,7 +1156,7 @@ function renderSticks() {
 function renderErase() {
   $("erase").hidden = !stick || !!job;
   if (!stick) return;
-  $("erase").firstElementChild.replaceChildren("همه فایل‌های ", element("bdi", { textContent: stick.model || "USB" }), ` (${size(stick.size)}) پاک می‌شود و برنمی‌گردد. برای ادامه بنویسید «${ERASE_WORD}».`);
+  $("erase").firstElementChild.replaceChildren(t`همه فایل‌های `, element("bdi", { textContent: stick.model || "USB" }), t` (${size(stick.size)}) پاک می‌شود و برنمی‌گردد. برای ادامه بنویسید «${ERASE_WORD}».`);
   $("make-usb").disabled = $("erase-word").value.trim() !== ERASE_WORD;
 }
 
@@ -1160,20 +1167,32 @@ $("make-usb").onclick = () => {
 };
 
 $("make-iso").onclick = async () => {
-  const file = await dialog.save({ title: "فایل ISO کجا ذخیره شود؟", defaultPath: "AWBack.iso", filters: [{ name: "ISO", extensions: ["iso"] }] });
+  const file = await dialog.save({ title: t`فایل ISO کجا ذخیره شود؟`, defaultPath: "AWBack.iso", filters: [{ name: "ISO", extensions: ["iso"] }] });
   if (file) start({ kind: "iso", file });
 };
 
 /* ---------- settings of the program ---------- */
 
 async function renderApp() {
+  $("app-lang").parentElement.disabled = !!job; // the page starts again, which would lose sight of the job
+  choices($("app-lang"), "radio", [["fa", "فارسی"], ["en", "English"]], (value) => app.lang === value, async (value) => {
+    try {
+      await invoke("use_language", { english: value === "en" });
+    } catch (error) {
+      return failed(t`زبان عوض نشد.`, error);
+    }
+    app.lang = value;
+    useApp();
+    Object.assign(sessionStorage, { draft: JSON.stringify(draft), page });
+    location.reload();
+  }, renderApp);
   $("app-stay").checked = app.stay;
-  choices($("app-theme"), "radio", [["", "مثل ویندوز"], ["light", "روشن"], ["dark", "تیره"]], (value) => app.theme === value, (value) => {
+  choices($("app-theme"), "radio", [["", t`مثل ویندوز`], ["light", t`روشن`], ["dark", t`تیره`]], (value) => app.theme === value, (value) => {
     app.theme = value;
     useApp();
   }, renderApp);
-  options($("app-zoom"), [[1, "معمولی"], [1.1, "بزرگ"], [1.25, "خیلی بزرگ"]], app.zoom);
-  options($("app-late"), [1, 3, 7, 14, 30].map((days) => [days, `${number.format(days)} روز`]), app.late);
+  options($("app-zoom"), [[1, t`معمولی`], [1.1, t`بزرگ`], [1.25, t`خیلی بزرگ`]], app.zoom);
+  options($("app-late"), [1, 3, 7, 14, 30].map((days) => [days, t`${number.format(days)} روز`]), app.late);
   $("app-logon").checked = await invoke("opens_at_logon");
 }
 
@@ -1181,7 +1200,7 @@ $("app-logon").onchange = async () => {
   try {
     await invoke("set_open_at_logon", { on: $("app-logon").checked });
   } catch (error) {
-    failed("تنظیم ذخیره نشد.", error);
+    failed(t`تنظیم ذخیره نشد.`, error);
   }
   renderApp();
 };
@@ -1268,11 +1287,12 @@ $("unchoose").onclick = () => {
   renderFiles();
 };
 $("extract").onclick = async () => {
-  const to = await chooseFolder("فایل‌ها کجا گذاشته شوند؟");
+  const to = await chooseFolder(t`فایل‌ها کجا گذاشته شوند؟`);
   if (to) start({ kind: "extract", image: state.image, index: version, to, paths: [...chosen] });
 };
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 
 useApp();
-show("home");
+invoke("use_language", { english });
+show(sessionStorage.page ?? "home");
 refresh();

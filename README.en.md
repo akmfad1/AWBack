@@ -1,0 +1,207 @@
+[فارسی](README.md) | **English**
+
+# AWBack
+
+Full backup of a Windows drive, or of some folders, into one WIM file while Windows is running, and quick recovery from a WinPE USB disk.
+`wimlib` does the main work; this program takes care of the snapshot, the versions to keep, the safe choice of the destination, and booting.
+
+![Home page](docs/images/home-en.png)
+
+## Features
+
+- Backs up a whole drive or several folders without interrupting your work.
+- All versions in one file; repeated data is stored only once, and the file is checked after every backup.
+- Schedules by day, week, month or every few hours, or when a disk is connected, you sign in, or the computer is locked.
+- Browse and search the files of any version, and restore a file or a folder.
+- A rescue USB disk or ISO file that brings the whole Windows back, to one drive or a new disk, with BitLocker support.
+- A window in Persian and English, dark and light, and a command line for everything.
+
+The `dist` folder has everything: `AWBack-gui.exe` (the window), `AWBack.exe` (the command line) and the `wimlib` folder. The three
+must stay together.
+
+## The window
+
+Open `AWBack-gui.exe` (it needs administrator rights). The accent colour is the state of the backup: green means recent, amber more than
+7 days old (you can change this in the program settings), red means that there is no backup, its disk is not connected or the last run
+failed, and blue that a job is running. The list at the side shows the state of all backups at once.
+
+**The language** is Persian at first. To change it, open «تنظیمات برنامه» (the last button of the side list) and choose English at the top.
+Messages in Windows and the menu next to the clock follow it.
+
+### Side list
+
+Choose a backup, make a new one (a whole drive or several folders), and see the free space of the backup disk. The arrow next to a backup
+(or a right click) opens its menu: check, search, open file location, rename, copy the settings, delete several versions, move to another
+place, and delete. Deleting keeps the backup file unless you tick the box for it.
+
+### Home
+
+Source and destination with their sizes and free space, a warning about an unsuitable destination (same disk, too little space), backing up,
+checking, a chart of what each run added, and the versions, each with its files and a delete button. During a job, the progress and a chart
+of the speed:
+
+![A backup is running](docs/images/job-en.png)
+
+### Files
+
+Browse and search a version, and restore files or folders to another place. Existing files are never overwritten.
+
+![Files of a version](docs/images/files-en.png)
+
+### Report
+
+Every run with the size it added, its time and the space it freed, or the reason why it failed.
+
+### Backup settings
+
+Folders, destination, schedule, how long to keep versions, and what to leave out. A schedule is daily, on days of the week or monthly; once,
+twice or every few hours. If the computer is off at that time, the backup runs after it is turned on. An event can take the place of the time:
+a disk is connected, you sign in to Windows, or the computer is locked. Commands before and after, tries after a failure, turning the computer
+off, compression and priority are here too. For a new backup, the “What to leave out” list already has temporary files and browser caches;
+change it with + and −.
+
+![Settings of a backup](docs/images/settings-en.png)
+
+### Rescue USB
+
+Makes the recovery disk, or the same system as an ISO file.
+
+![Making a rescue USB disk](docs/images/usb-en.png)
+
+### Program settings
+
+Language, opening next to the clock when you sign in, staying there when the window is closed, dark or light, text size, and when to warn.
+Scheduled backups are run by the Task Scheduler of Windows and do not need the program to be open; you only have to be signed in (a locked
+screen is fine).
+
+The whole Windows cannot be restored in the window, only from the USB disk (or with the `restore` command), because a running Windows cannot
+be replaced.
+
+All commands below except `list`, `verify`, `extract`, `delete`, `compact` and `disks` need an administrator window.
+
+## Everyday use
+
+```powershell
+.\AWBack.exe backup --to E:\Backup
+.\AWBack.exe schedule --to E:\Backup --time 20:00 --day FRI
+.\AWBack.exe list E:\Backup\PC-C.wim
+.\AWBack.exe verify E:\Backup\PC-C.wim
+.\AWBack.exe extract E:\Backup\PC-C.wim --index 2 --to D:\Restored \Users\me\Documents
+.\AWBack.exe delete E:\Backup\PC-C.wim --index 1
+.\AWBack.exe compact E:\Backup\PC-C.wim
+.\AWBack.exe unschedule
+```
+
+A backup of several folders, with a name of your choice:
+
+```powershell
+.\AWBack.exe backup --to E:\Backup --name MySource --folder D:\Work --folder D:\Photos --exclude node_modules --exclude *.tmp --keep-days 7 --compact
+.\AWBack.exe schedule --to E:\Backup --name MySource --folder D:\Work --time 09:00 --time 15:01 --day SAT --day WED --wake
+.\AWBack.exe unschedule --name MySource
+```
+
+- `--name` works for a drive too (`--source C --name MyDisk`). With different names, one drive can have several separate backups; without a
+  name, the file is named after the drive letter.
+- `--exclude` leaves out a name (such as `*.tmp`) or a path (such as `C:\Users\*\Downloads`). With several folders, only names are accepted.
+- `--keep-days` keeps the versions of the last few days instead of a number of versions. The latest version is never deleted.
+- `--keep-first` never deletes the first version.
+- `--max-size 51200` limits the file, in megabytes: the oldest versions are deleted and the file is written again until it is below the limit.
+  The latest version always stays.
+- `--compact` frees the space of deleted versions at once; good for a small backup, slow for hundreds of gigabytes.
+- `--every 4` runs every four hours, and `--date 1` on the first day of every month.
+- `--on connect` runs when a disk is connected instead of at a time (`logon` is signing in to Windows, `lock` is locking the computer). One backup
+  is made a day; if the backup disk is not connected, nothing happens and no message appears.
+- `--before "command"` runs before the backup, and if it fails, no backup is made. `--after "command"` always runs, even after a failure. For
+  SQL Server the easiest way is a `.cmd` file (`--before D:\Scripts\dump.cmd`) with this line:
+  `sqlcmd -S . -E -b -Q "BACKUP DATABASE MyDb TO DISK='D:\Dump\MyDb.bak' WITH INIT"`
+- `--retry 3 --retry-wait 5` tries three more times after a failure, five minutes apart.
+- `--shutdown` turns the computer off afterwards, unless somebody used it in the last ten minutes.
+- `--low-priority` leaves the processor to other programs; scheduled runs always do.
+- `--compression none|fast|normal|high` counts only when the backup file is made.
+- A backup of folders comes back with `extract`, not with `restore`.
+
+`move` changes the name or the place of a backup file together with its schedule and history. Its options are those of `backup` and `schedule`, with
+the new name and place. To another disk, the file is first copied and checked, and then the old one is deleted. `discard` deletes a backup file with all its
+versions and its schedule **for good**, and asks for the word `DELETE` first:
+
+```powershell
+.\AWBack.exe move --from E:\Backup\PC-C.wim --to F:\Backup --source C --name MyDisk --time 20:00 --day FRI
+.\AWBack.exe discard F:\Backup\PC-MyDisk.wim
+```
+
+- All versions are in one file, and repeated data is stored once. By default the last three versions are kept (`--keep`).
+- The whole file is checked after every backup (`--no-verify` skips this). An old version is deleted only after a successful check.
+- Deleting an old version does not free its space at once; `compact` does, and needs as much free space as the file itself meanwhile.
+- Every run reads all files, so that changes in open files (such as databases) are not missed. Windows Defender scans every file as it is read, which
+  takes most of the time; for a run at night this does not matter.
+- The result of every run is written to `C:\ProgramData\AWBack\AWBack.log` and next to the backup file, so it is recorded even if the backup
+  disk is not connected.
+- If a scheduled backup fails, the program shows a message; for failures in a row, once a day.
+- The destination must be NTFS, exFAT or a network folder, and is best on another physical disk.
+
+## Recovery USB disk (once)
+
+The “Windows PE add-on for the Windows ADK” has to be installed. Find the number of the USB disk with `disks`. **The USB disk is erased
+completely.** This takes a few minutes, because BitLocker support is added to WinPE.
+
+```powershell
+.\AWBack.exe disks
+.\AWBack.exe usb --disk 1
+```
+
+Instead of a USB disk you can make an ISO file, for a virtual machine or a USB disk made with Ventoy or Rufus. This erases nothing, but replaces an ISO
+file of the same name:
+
+```powershell
+.\AWBack.exe iso D:\AWBack.iso
+```
+
+The ISO starts only in UEFI mode.
+
+The window of the USB disk and the ISO is in the language that was chosen in the program settings when they were made; to change it, make them again.
+USB disks made with an old version of the program have only the text mode and should be made again as well.
+
+Then start the computer from it once, to be sure that it starts and sees the backup disk.
+
+## Recovery
+
+Connect the backup disk and the USB disk, and start the computer from the USB disk (UEFI). A window opens by itself, which works with the ↑ and ↓ keys and
+Enter, or with the mouse; Esc goes one step back.
+
+![Recovery window](docs/images/rescue-en.png)
+
+1. **Backup**: versions are found on all disks, the latest at the top. If the backup disk is locked with BitLocker, choose “Unlock drive” and
+   enter its 48-digit recovery key or its password.
+2. **Destination**: the part that will be erased is red on the bar of the disk.
+   - **Only one drive**: the other partitions of the same disk (such as D) stay.
+   - **The whole disk**: the disk is erased and partitioned again; for a new disk.
+3. **Confirm**: tick “I know that … will be erased” and press “Erase and restore”.
+4. **Restore**: the backup is checked first, and you can cancel until the check ends; after that the destination is erased.
+
+The same in text: choose “Command line” and run `AWBack restore`. If the window does not open, this text version comes up by itself.
+
+Drive letters in WinPE may differ from those in Windows; look at the name and size, not only at the letter.
+
+## Limits
+
+- Only UEFI computers with a GPT disk.
+- A backup disk with BitLocker needs a USB disk made with this version or a newer one. Keep the recovery key somewhere other than this computer.
+  In Windows, a backup on connecting the disk is made only if auto-unlock is on for that disk.
+- A BitLocker drive is not encrypted after a restore; turn BitLocker on again.
+- Restoring to a whole disk does not make the Recovery partition of Windows.
+- SQL Server databases are saved as after a sudden power cut; use `--before` to take their own backup as well.
+
+## Building and testing
+
+```powershell
+cargo build --release --workspace
+Copy-Item target\release\AWBack.exe, target\release\AWBack-gui.exe dist
+node test\lang.mjs
+powershell -ExecutionPolicy Bypass -File test\e2e.ps1 -Work C:\Temp\wbtest
+powershell -ExecutionPolicy Bypass -File test\e2e-folders.ps1 -Work C:\Temp\wbtest2
+```
+
+`lang.mjs` finds texts of the window without a translation. `e2e-folders.ps1` tests folders, exclusions, retention, commands, schedules, events, renaming, moving and
+deleting. `e2e.ps1` runs in a normal administrator window (not inside the Claude app, where `reg load` does not work) and works only on its own
+virtual disks. The result is in `log.txt` of the same folder. With `-Bootable` the disks are kept for a virtual machine.
+`wimlib-imagex` is licensed under GPL version 3; the text is in `dist/wimlib`.

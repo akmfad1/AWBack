@@ -85,7 +85,11 @@ enum Cmd {
     /// Restore a backup; asks for whatever is not given (administrator)
     Restore(restore::RestoreArgs),
     /// Restore a backup in a full window with the arrow keys or the mouse; the recovery disk starts it
-    Rescue,
+    Rescue {
+        /// In English instead of Persian
+        #[arg(long)]
+        english: bool,
+    },
     /// ERASE a USB disk and make it a recovery disk (administrator, needs the ADK WinPE add-on)
     Usb {
         /// Disk number, see `disks`
@@ -357,7 +361,7 @@ pub fn run() -> Result<()> {
             Ok(())
         }
         Cmd::Restore(args) => restore::restore(args),
-        Cmd::Rescue => rescue::run(),
+        Cmd::Rescue { english } => rescue::run(english),
         Cmd::Usb { disk } => media::make_usb(disk),
         Cmd::Iso { file } => media::make_iso(&file),
     }

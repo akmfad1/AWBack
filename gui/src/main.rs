@@ -173,6 +173,13 @@ fn stay_after_close(app: State<App>, on: bool) {
     *app.stay.lock().unwrap() = on;
 }
 
+/// For what is not in the page: the menu next to the clock, messages of scheduled backups and new recovery disks.
+#[tauri::command]
+fn use_language(app: AppHandle, english: bool) -> Answer<()> {
+    backup::set_english(english).map_err(text)?;
+    set_tray_menu(&app, english).map_err(text)
+}
+
 #[tauri::command]
 fn messages(app: State<App>) -> Vec<String> {
     app.messages.lock().unwrap().clone()
@@ -444,7 +451,7 @@ fn take_message(app: &AppHandle, args: &[String]) -> bool {
     // On the main thread it would wait for itself.
     std::thread::spawn(move || {
         let _ = tauri::WebviewWindowBuilder::new(&app, "message", tauri::WebviewUrl::App("message.html".into()))
-            .title("پیام AWBack")
+            .title("AWBack")
             .inner_size(MESSAGE_WIDTH, 240.0)
             .resizable(false)
             .decorations(false)
@@ -475,14 +482,20 @@ fn may_quit(app: &AppHandle) -> bool {
     !busy
 }
 
-/// The icon next to the clock.
+fn set_tray_menu(app: &AppHandle, english: bool) -> tauri::Result<()> {
+    let (open, quit) = if english { ("Open AWBack", "Quit") } else { ("باز کردن AWBack", "خروج") };
+    let open = MenuItem::with_id(app, "open", open, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
+    app.tray_by_id(TRAY).unwrap().set_menu(Some(Menu::with_items(app, &[&open, &quit])?))
+}
+
+const TRAY: &str = "tray";
+
+/// The icon next to the clock. Its menu comes with the language, which the page knows.
 fn add_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "باز کردن AWBack", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "خروج", true, None::<&str>)?;
-    TrayIconBuilder::new()
+    TrayIconBuilder::with_id(TRAY)
         .icon(app.default_window_icon().unwrap().clone())
         .tooltip("AWBack")
-        .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
             if event.id() == "quit" && may_quit(app) {
@@ -523,7 +536,7 @@ fn main() {
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             drives, backups, files, show_folder, shutdown, opens_at_logon, set_open_at_logon, stay_after_close,
-            messages, show_message, close_message, start, cancel
+            use_language, messages, show_message, close_message, start, cancel
         ])
         .setup(|app| {
             add_tray(app)?;
