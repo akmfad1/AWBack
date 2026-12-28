@@ -244,4 +244,4 @@ deleting and the cloud copy. `e2e.ps1` runs in a normal administrator window (no
 virtual disks. The result is in `log.txt` of the same folder. With `-Bootable` the disks are kept for a virtual machine.
 The test of the cloud copy needs `dist/cloud`, which `AWBack.exe cloud tools --google` makes; the versions and hashes of the two programs are in `src/cloud.rs`.
 The installer is made with NSIS: `makensis setup\AWBack.nsi`, after the programs were copied to `dist`.
-`wimlib-imagex` is licensed under GPL version 3; the text is in `dist/wimlib`, and its source is at [wimlib.net](https://wimlib.net).
+AWBack is under the [MIT licence](LICENSE). `wimlib-imagex` is licensed under GPL version 3; the text is in `dist/wimlib`, and its source is at [wimlib.net](https://wimlib.net).

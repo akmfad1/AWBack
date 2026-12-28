@@ -238,4 +238,4 @@ powershell -ExecutionPolicy Bypass -File test\e2e-folders.ps1 -Work C:\Temp\wbte
 با دیسک‌های مجازی خودش کار می‌کند. نتیجه در `log.txt` همان پوشه است. با `-Bootable` دیسک‌ها برای ماشین مجازی می‌مانند.
 آزمون نسخه ابری به `dist/cloud` نیاز دارد که `AWBack.exe cloud tools --google` آن را می‌سازد؛ نسخه و اثر انگشت این دو برنامه در `src/cloud.rs` است.
 فایل نصب با NSIS ساخته می‌شود: `makensis setup\AWBack.nsi`، پس از کپی برنامه‌ها به `dist`.
-مجوز `wimlib-imagex` نسخه ۳ GPL است و متن آن در `dist/wimlib` است؛ کد آن در [wimlib.net](https://wimlib.net) است.
+مجوز AWBack ‏[MIT](LICENSE) است. مجوز `wimlib-imagex` نسخه ۳ GPL است و متن آن در `dist/wimlib` است؛ کد آن در [wimlib.net](https://wimlib.net) است.

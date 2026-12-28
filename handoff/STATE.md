@@ -42,7 +42,7 @@ several folders, e-mail.
 - A real Windows 11 image: the VM test system was WinPE, not Windows 11.
 - A real USB stick, and Secure Boot with the installed ADK WinPE (build 17763, 2018). If it does not boot, use a newer ADK.
 - First backup speed of C: Defender scans every file read (365 MB / 9.6k files took 10 s cold, 2.5 s warm).
-- Public GitHub repo without a licence file (the user has to choose one): `akmfad1/AWBack`, branch `main`. The programs in `dist` are not in git; build and copy them.
+- Public GitHub repo, MIT licence (chosen by the user): `akmfad1/AWBack`, branch `main`. The programs in `dist` are not in git; build and copy them.
 - Drive D is nearly full; build with `CARGO_TARGET_DIR` on C if needed.
 - Keep Acronis until a real restore has been proven.
 
