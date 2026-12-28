@@ -3,12 +3,12 @@ Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
 Features after Acronis (menu of each backup, list of exclusions with + and -, source and target cards, retry, shutdown, priority, compression,
-rename, move, delete) are done, built in `dist` and tested (D-021 to D-024). Committed and pushed on `main`.
+rename, move, delete) and the empty start page (D-025) are done, built in `dist`, tested, committed and pushed on `main`.
 
 ## Done recently (2026-12-28)
+- No made-up backup of C: any more: an empty list shows a page with only the button for a new backup (D-025). Tried over CDP 17/17.
 - The tabs of a backup are hidden on the two program pages (settings, rescue USB); messages close by themselves (6 s, 60 s with a button), an error
-  with raw text stays. Tried over CDP 18/18. Built into `dist`, committed and pushed (c64612a). The old window program was still running, so it is
-  `dist/AWBack-gui.old.exe` until the user restarts the program; delete it then.
+  with raw text stays. Tried over CDP 18/18. Built into `dist`, committed and pushed (c64612a).
 - `e2e-folders.ps1` 41/41 (names for drives, move, discard, retry), window test over CDP 27/27 with made-up backups.
 - Recovery window tried in WinPE: one partition, whole disk, stopping during the check, console and restart buttons. `restore` in text is still there.
 - `AWBack iso FILE` and a button on the rescue page (D-017). Its boot was tried in VMware up to the restore question, also with Secure Boot (I-004).
@@ -49,6 +49,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · a1dd274 2026-12-28 Note the removal of the old window program in the handoff · 4 uncommitted
-**Last log entry:** 2026-12-28 12:38 · main@a1dd274 · Tabs hidden on program pages; messages close by themselves
+**Git:** main · ac094de 2026-12-28 Update the handoff state for the push · 4 uncommitted
+**Last log entry:** 2026-12-28 12:55 · main@ac094de · Empty start page instead of a proposal for C:
 <!-- auto:end -->

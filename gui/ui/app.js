@@ -16,14 +16,15 @@ const DRIVE_PLAN = {
 const FOLDER_PLAN = { ...DRIVE_PLAN, drive: false, id: "", source: "", keep: 7, keepDays: true, compact: true };
 
 // Kept between runs. `last` is the time of the newest backup, to be shown while its disk is not connected.
-const plans = JSON.parse(localStorage.plans ?? "null")?.map((p) => ({ ...DRIVE_PLAN, source: p.drive === false ? "" : p.id, ...p })) ?? [firstPlan()];
-let plan = plans.find((p) => p.id === localStorage.plan) ?? plans[0];
+// Older versions also kept a proposal for drive C: that was never set up; it has no destination.
+const plans = (JSON.parse(localStorage.plans ?? "null") ?? [oldPlan()]).filter((p) => p.to)
+  .map((p) => ({ ...DRIVE_PLAN, source: p.drive === false ? "" : p.id, ...p }));
+let plan = plans.find((p) => p.id === localStorage.plan) ?? plans[0]; // undefined while there is no backup
 
 /** Version 0.1.0 had one backup, of a drive. */
-function firstPlan() {
+function oldPlan() {
   const { source = "C", to = "", keep = 3, last = "" } = JSON.parse(localStorage.settings ?? "{}");
-  const first = { ...DRIVE_PLAN, id: source, source, to, keep, last };
-  return to ? first : { ...first, exclude: automatic(first) };
+  return { id: source, to, keep, last };
 }
 
 // Settings of the program itself. Whether it opens at sign-in is kept by Windows, as a task.
@@ -48,7 +49,7 @@ async function fitWindow() {
 
 function savePlans() {
   localStorage.plans = JSON.stringify(plans);
-  localStorage.plan = plan.id;
+  localStorage.plan = plan?.id ?? "";
 }
 
 function usePlan(next) {
@@ -59,14 +60,14 @@ function usePlan(next) {
   choose(null);
   draft = null;
   marked = null;
-  state = states.get(plan.id) ?? null;
+  state = states.get(plan?.id) ?? null;
 }
 
 /** A drive without a name of its own goes by its letter. */
 const planName = (p) => (p.id === p.source ? `${p.id}:` : p.id);
 
 let drives = { volumes: [], disks: [], system: "C" };
-const states = new Map(); // by the id of a plan: answer of `backups`, or null if there is no destination yet
+const states = new Map(); // by the id of a plan: answer of `backups`
 let state = null; // the one of `plan`
 let job = null; // { kind, request, after, title, phase, text, percent, done, since, samples }
 let page = "home";
@@ -217,9 +218,11 @@ function ask({ title, text = "", ok, value = null, placeholder = "", dir = "auto
 
 async function refresh() {
   drives = await invoke("drives");
-  await load(plan);
-  if (!states.has(plan.id)) return; // another one was chosen meanwhile
-  state = states.get(plan.id);
+  if (plan) {
+    await load(plan);
+    if (!states.has(plan?.id)) return; // another one was chosen meanwhile
+  }
+  state = states.get(plan?.id) ?? null;
   render();
   for (const p of plans) if (p !== plan) await load(p);
   savePlans();
@@ -228,8 +231,8 @@ async function refresh() {
 
 async function load(p) {
   try {
-    const found = p.to ? await invoke("backups", { to: p.to, id: p.id }) : null;
-    if (found?.backups.length) p.last = found.backups.at(-1).name;
+    const found = await invoke("backups", { to: p.to, id: p.id });
+    if (found.backups.length) p.last = found.backups.at(-1).name;
     states.set(p.id, found);
   } catch (error) {
     states.set(p.id, { connected: true, size: 0, backups: [], runs: [], broken: true });
@@ -239,7 +242,7 @@ async function load(p) {
 
 /** Colour, headline, detail and a short form for the list. */
 function status(p, state) {
-  if (!state) return ["alarm", "هنوز پشتیبانی ندارید.", "یک دیسک اکسترنال وصل کنید و پوشه‌ای روی آن انتخاب کنید.", "راه‌اندازی نشده"];
+  if (!state) return ["alarm", "هنوز پشتیبانی ندارید.", "یک دیسک اکسترنال وصل کنید و «پشتیبان تازه» را بزنید.", "راه‌اندازی نشده"];
   if (!state.connected) {
     const last = p.last ? `آخرین پشتیبان: ${when(timeOf(p.last))}.` : "";
     return ["alarm", "دیسک پشتیبان وصل نیست.", `${last} دیسک را وصل کنید تا نسخه‌ها دیده شوند.`, "دیسک وصل نیست"];
@@ -327,7 +330,7 @@ function planMenu(p) {
     ["جست‌وجوی فایل‌ها", at("browse", () => $("search").focus()), empty],
     ["باز کردن محل فایل", () => invoke("show_folder", { path: s.size ? s.image : p.to }), !s?.connected],
     null,
-    ["تغییر نام…", () => renamePlan(p), s && away],
+    ["تغییر نام…", () => renamePlan(p), away],
     ["کپی از تنظیمات", () => copyPlan(p)],
     ["حذف چند نسخه…", at("home", () => {
       marked = new Set();
@@ -342,7 +345,7 @@ function planMenu(p) {
 const volumeAt = (path) => (path[1] === ":" ? drives.volumes.find((v) => v.letter === path[0].toUpperCase()) : null);
 
 function renderDisk() {
-  const volume = volumeAt(plan.to);
+  const volume = plan && volumeAt(plan.to);
   $("disk").hidden = !volume;
   if (!volume) return;
   const used = volume.size - volume.free;
@@ -370,13 +373,12 @@ function renderEnds() {
   else card("end-source", "dir", plan.folders.length === 1 ? plan.folders[0].split("\\").at(-1) : `${number.format(plan.folders.length)} پوشه`, "auto", bytes, plan.folders.join("، "));
   const volume = volumeAt(plan.to);
   const free = volume ? `${size(volume.free)} خالی از ${size(volume.size)}` : plan.to[1] === ":" ? "دیسک وصل نیست" : "پوشه شبکه";
-  if (plan.to) card("end-target", volume || plan.to[1] === ":" ? "dir" : "net", plan.to.split("\\").filter(Boolean).at(-1), "ltr", free, plan.to);
-  else card("end-target", "dir", "انتخاب مقصد…", "rtl", "پوشه‌ای روی یک دیسک دیگر");
+  card("end-target", volume || plan.to[1] === ":" ? "dir" : "net", plan.to.split("\\").filter(Boolean).at(-1), "ltr", free, plan.to);
 }
 
 /** What speaks against the destination: [kind, text]. The program refuses only the first two. */
 function warningOf() {
-  const target = volumeAt(plan.to);
+  const target = plan && volumeAt(plan.to);
   if (!target) return null;
   if (plan.drive && target.letter === plan.source) return ["same", "مقصد روی همان درایوی است که پشتیبانش گرفته می‌شود. پوشه‌ای روی دیسک دیگری انتخاب کنید."];
   if (target.fs === "FAT32") return ["fat", "قالب دیسک مقصد FAT32 است و فایل بزرگ نمی‌پذیرد. دیسکی با قالب NTFS یا exFAT لازم است."];
@@ -405,13 +407,15 @@ function renderWarning() {
 function render() {
   renderPlans();
   renderDisk();
-  renderEnds();
-  // Windows keeps the schedule itself, so the two can differ.
-  const same = !state || state.broken || state.scheduled === !!plan.repeat;
-  $("timing").hidden = !plan.to;
-  $("timing").textContent = same
-    ? `${scheduleText(plan)}؛ ${number.format(plan.keep)} ${plan.keepDays ? "روز" : "نسخه"} آخر می‌ماند${plan.maxGb ? `، تا سقف ${number.format(plan.maxGb)} گیگابایت` : ""}`
-    : "زمان‌بندی ویندوز با تنظیمات یکی نیست. تنظیمات را باز کنید و دوباره ذخیره کنید.";
+  $("ends").hidden = $("timing").hidden = !plan;
+  if (plan) {
+    renderEnds();
+    // Windows keeps the schedule itself, so the two can differ.
+    const same = !state || state.broken || state.scheduled === !!plan.repeat;
+    $("timing").textContent = same
+      ? `${scheduleText(plan)}؛ ${number.format(plan.keep)} ${plan.keepDays ? "روز" : "نسخه"} آخر می‌ماند${plan.maxGb ? `، تا سقف ${number.format(plan.maxGb)} گیگابایت` : ""}`
+      : "زمان‌بندی ویندوز با تنظیمات یکی نیست. تنظیمات را باز کنید و دوباره ذخیره کنید.";
+  }
   const [tone, headline, detail, short] = status(plan, state);
   root.dataset.state = job ? "busy" : tone;
   $("headline").textContent = headline;
@@ -422,9 +426,9 @@ function render() {
   $("image").textContent = state?.image ?? "";
 
   const usable = state?.connected && state.backups.length > 0;
-  $("backup").textContent = plan.to ? "پشتیبان بگیر" : "راه‌اندازی پشتیبان";
+  $("backup").textContent = plan ? "پشتیبان بگیر" : "پشتیبان تازه";
   const refused = renderWarning();
-  $("backup").disabled = !!plan.to && (!state?.connected || refused);
+  $("backup").disabled = !!plan && (!state?.connected || refused);
   $("verify").hidden = $("versions-title").hidden = !usable;
   renderFacts(usable);
   renderHistory();
@@ -971,7 +975,7 @@ function savePlan() {
   if (problem) return note(problem);
   const { isNew, ...saved } = draft;
   saved.times = saved.times.map((time) => timeIn(time) ?? DRIVE_PLAN.times[0]);
-  if (saved.to !== plan.to) saved.last = "";
+  if (saved.to !== plan?.to) saved.last = "";
   const store = () => {
     if (isNew) plans.push(saved);
     else plans[plans.indexOf(plan)] = saved;
@@ -1000,11 +1004,8 @@ function changePlan(p, next, kind) {
     states.delete(p.id);
     usePlan(next);
   };
-  const s = states.get(p.id);
   show("home");
-  if (s) return start({ kind: "move", image: s.image, plan: next }, store, kind);
-  store(); // it has no destination yet
-  refresh();
+  start({ kind: "move", image: states.get(p.id).image, plan: next }, store, kind);
 }
 
 async function renamePlan(p) {
@@ -1038,7 +1039,6 @@ async function deletePlan(p) {
   const remove = () => {
     plans.splice(plans.indexOf(p), 1);
     states.delete(p.id);
-    if (!plans.length) plans.push({ ...structuredClone(DRIVE_PLAN), exclude: automatic(DRIVE_PLAN) });
     usePlan(p === plan ? plans[0] : plan);
     show("home");
   };
@@ -1213,7 +1213,9 @@ setInterval(async () => {
 
 function show(name) {
   page = name;
-  document.querySelector("nav").hidden = PROGRAM_PAGES.includes(name);
+  // Without a backup only the way home is left.
+  document.querySelector("nav").hidden = !!plan && PROGRAM_PAGES.includes(name);
+  for (const tab of document.querySelectorAll("nav > button")) tab.hidden = !plan && tab.dataset.page !== "home";
   for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== name;
   for (const button of document.querySelectorAll("[data-page]")) {
     if (button.dataset.page === name) button.setAttribute("aria-current", "page");
@@ -1244,7 +1246,7 @@ $("new-plan").onclick = () => {
 };
 $("condition").onclick = () => show("home");
 $("end-source").onclick = $("end-target").onclick = () => show("settings");
-$("backup").onclick = () => (plan.to ? start({ kind: "backup", plan }) : show("settings"));
+$("backup").onclick = () => (plan ? start({ kind: "backup", plan }) : $("new-plan").click());
 $("verify").onclick = () => start({ kind: "verify", image: state.image });
 $("compact").onclick = () => start({ kind: "compact", image: state.image });
 $("cancel").onclick = () => {

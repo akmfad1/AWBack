@@ -135,3 +135,9 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - --shutdown does nothing if there was input in the last 10 minutes: shutdown /t forces programs to close, and a missed run is made up just when somebody starts to work
 - --compression counts only for a new file, because wimlib append has no such option; tasks run below normal priority anyway, --low-priority is for manual runs
 - tags: schedule, acronis
+
+### D-025 · 2026-12-28 · No proposal for drive C: while there is no backup
+- the list starts empty and is empty again after the last one is deleted; home then shows only a headline and the button for a new backup, and of the tabs only home
+- why: the proposal looked like a backup the user had made, and it could not be deleted
+- a stored backup without a destination can only be that old proposal, so it is dropped when the window starts; every plan has a destination, and `plan` is undefined while there is none
+- tags: gui
