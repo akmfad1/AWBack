@@ -2,7 +2,7 @@
 # -Bootable uses the whole WinPE as the test system and keeps the disks, so that a virtual machine can start them.
 param([Parameter(Mandatory)][string]$Work, [switch]$Bootable)
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot '..\dist\wimback.exe' | Resolve-Path
+$exe = Join-Path $PSScriptRoot '..\dist\AWBack.exe' | Resolve-Path
 $wimlib = Join-Path $PSScriptRoot '..\dist\wimlib\wimlib-imagex.exe' | Resolve-Path
 $winpe = "${env:ProgramFiles(x86)}\Windows Kits\10\Assessment and Deployment Kit\Windows Preinstallation Environment\amd64\en-us\winpe.wim"
 New-Item -ItemType Directory -Force $Work | Out-Null
@@ -16,7 +16,7 @@ function Invoke-Exe([string]$line, [string]$answer = 'no') {
     $script:out = ($answer | & $exe @a 2>&1 | ForEach-Object { "$_" }) -join "`n"
     $script:code = $LASTEXITCODE
     $tail = $out -split '[\r\n]+' | Where-Object { $_.Trim() -and $_ -notmatch '% ?\)? ?done' } | Select-Object -Last 12
-    Write-Log "wimback $line -> $code"
+    Write-Log "AWBack $line -> $code"
     $tail | Out-File $log -Append -Encoding utf8
 }
 function New-Vhd($name, $mb) {

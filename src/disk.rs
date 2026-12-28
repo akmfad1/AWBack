@@ -226,7 +226,7 @@ pub fn free_letter(not: &[char]) -> Result<char> {
 }
 
 pub fn diskpart(script: &str) -> Result<()> {
-    let file = std::env::temp_dir().join(format!("wimback-{}.txt", std::process::id()));
+    let file = std::env::temp_dir().join(format!("AWBack-{}.txt", std::process::id()));
     std::fs::write(&file, script)?;
     let out = Command::new("diskpart").arg("/s").arg(&file).output();
     let _ = std::fs::remove_file(&file);

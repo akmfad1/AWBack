@@ -1,8 +1,9 @@
-//! Window for wimback. It reads disks and backups through the wimback library and runs `wimback.exe`,
+//! Window for AWBack. It reads disks and backups through the AWBack library and runs `AWBack.exe`,
 //! which must be in the same folder, for everything that takes long or changes something.
 
 #![windows_subsystem = "windows"]
 
+use awback::{backup, browse, disk, wim};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::fs;
@@ -12,8 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
-use wimback::{backup, browse, disk, wim};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -30,6 +32,12 @@ struct App {
     job: Mutex<Option<u32>>,
     /// The image file open on the files page. Reading its file tree takes seconds, so it stays open.
     open: Mutex<Option<(PathBuf, browse::Browser)>>,
+    /// Closing the window leaves the program next to the clock.
+    stay: Mutex<bool>,
+    /// What the message window says.
+    messages: Mutex<Vec<String>>,
+    /// Started only to show a message, so the program ends with it.
+    only_message: Mutex<bool>,
 }
 
 #[derive(Serialize)]
@@ -73,7 +81,7 @@ fn drives() -> Answer<Drives> {
         model: d.model,
         size: d.size,
     });
-    Ok(Drives { volumes: volumes.collect(), disks: disks.collect(), system: wimback::system_letter().map_err(text)? })
+    Ok(Drives { volumes: volumes.collect(), disks: disks.collect(), system: awback::system_letter().map_err(text)? })
 }
 
 #[derive(Serialize)]
@@ -106,7 +114,7 @@ fn backups(to: PathBuf, id: &str) -> Answer<Backups> {
         size,
         backups: images.into_iter().map(|i| Backup { index: i.index, name: i.name, bytes: i.bytes }).collect(),
         runs: runs.split_off(runs.len().saturating_sub(100)),
-        scheduled: backup::is_scheduled(id).map_err(text)?,
+        scheduled: backup::is_scheduled(id),
     })
 }
 
@@ -142,6 +150,42 @@ fn show_folder(path: PathBuf) -> Answer<()> {
 fn shutdown(on: bool) -> Answer<()> {
     let args: &[&str] = if on { &["/s", "/t", "60"] } else { &["/a"] };
     Command::new("shutdown").args(args).creation_flags(CREATE_NO_WINDOW).spawn().map(drop).map_err(text)
+}
+
+#[tauri::command(async)]
+fn opens_at_logon() -> bool {
+    backup::opens_at_logon()
+}
+
+#[tauri::command(async)]
+fn set_open_at_logon(on: bool) -> Answer<()> {
+    backup::set_open_at_logon(on).map_err(text)
+}
+
+#[tauri::command]
+fn stay_after_close(app: State<App>, on: bool) {
+    *app.stay.lock().unwrap() = on;
+}
+
+#[tauri::command]
+fn messages(app: State<App>) -> Vec<String> {
+    app.messages.lock().unwrap().clone()
+}
+
+/// Called by the message window when it knows how high its text is.
+#[tauri::command]
+fn show_message(window: tauri::WebviewWindow, height: f64) -> Answer<()> {
+    window.set_size(tauri::LogicalSize::new(MESSAGE_WIDTH, height)).map_err(text)?;
+    window.center().map_err(text)?;
+    window.show().map_err(text)
+}
+
+#[tauri::command]
+fn close_message(window: tauri::WebviewWindow, open: bool) {
+    if open {
+        show(window.app_handle());
+    }
+    let _ = window.close();
 }
 
 /// One backup the user has set up.
@@ -224,6 +268,7 @@ enum Job {
     Unschedule { plan: Plan },
     /// Model and size are what the user saw, to be sure that the number still means the same disk.
     Usb { disk: u32, model: String, size: u64 },
+    Iso { file: PathBuf },
 }
 
 impl Job {
@@ -253,6 +298,7 @@ impl Job {
                 answer = format!("ERASE DISK {disk}\n");
                 args(&[&"usb", &"--disk", &disk.to_string()])
             }
+            Job::Iso { file } => args(&[&"iso", file]),
         };
         Ok((list, answer))
     }
@@ -269,7 +315,7 @@ fn start(handle: AppHandle, app: State<App>, job: Job) -> Answer<()> {
     // An open image file could not be changed.
     *app.open.lock().unwrap() = None;
 
-    let exe = std::env::current_exe().map_err(text)?.with_file_name("wimback.exe");
+    let exe = std::env::current_exe().map_err(text)?.with_file_name("AWBack.exe");
     let (output, writer) = std::io::pipe().map_err(text)?;
     let mut child = Command::new(&exe)
         .args(args)
@@ -337,19 +383,128 @@ fn cancel(app: State<App>) {
     }
 }
 
+const MESSAGE_WIDTH: f64 = 460.0;
+
+/// Shows the text after `--message`, which a scheduled backup that failed passes; false without one.
+fn take_message(app: &AppHandle, args: &[String]) -> bool {
+    let Some(at) = args.iter().position(|arg| arg == "--message") else { return false };
+    let state = app.state::<App>();
+    state.messages.lock().unwrap().extend(args.get(at + 1).cloned());
+    if app.get_webview_window("message").is_some() {
+        let _ = app.emit("message", ());
+        return true;
+    }
+    let app = app.clone();
+    // On the main thread it would wait for itself.
+    std::thread::spawn(move || {
+        let _ = tauri::WebviewWindowBuilder::new(&app, "message", tauri::WebviewUrl::App("message.html".into()))
+            .title("پیام AWBack")
+            .inner_size(MESSAGE_WIDTH, 240.0)
+            .resizable(false)
+            .decorations(false)
+            .shadow(true)
+            .always_on_top(true)
+            .focused(false)
+            .visible(false)
+            .build();
+    });
+    true
+}
+
+fn show(app: &AppHandle) {
+    *app.state::<App>().only_message.lock().unwrap() = false;
+    let window = app.get_webview_window("main").unwrap();
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = app.emit("shown", ());
+}
+
+/// False, with a note in the window, while a job is running.
+fn may_quit(app: &AppHandle) -> bool {
+    let busy = app.state::<App>().job.lock().unwrap().is_some();
+    if busy {
+        let _ = app.emit("close-refused", ());
+    }
+    !busy
+}
+
+/// The icon next to the clock.
+fn add_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "باز کردن AWBack", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "خروج", true, None::<&str>)?;
+    TrayIconBuilder::new()
+        .icon(app.default_window_icon().unwrap().clone())
+        .tooltip("AWBack")
+        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| {
+            if event.id() == "quit" && may_quit(app) {
+                app.exit(0);
+            } else {
+                show(app);
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {
+                show(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+/// The program was called wimback until 2026-12-28; its list of backups moves to the new name.
+fn take_over_old_data() {
+    let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default());
+    let (old, new) = (folder.join(r"ir.wimback.gui\EBWebView"), folder.join(r"ir.awback.gui\EBWebView"));
+    if old.exists() && !new.exists() {
+        let _ = fs::create_dir_all(new.parent().unwrap());
+        let _ = fs::rename(old, new);
+    }
+}
+
 fn main() {
+    take_over_old_data();
     tauri::Builder::default()
+        // First, so that a second start only shows the window of the first one.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !take_message(app, &args) {
+                show(app);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
-            drives, backups, files, show_folder, shutdown, start, cancel
+            drives, backups, files, show_folder, shutdown, opens_at_logon, set_open_at_logon, stay_after_close,
+            messages, show_message, close_message, start, cancel
         ])
+        .setup(|app| {
+            add_tray(app)?;
+            let args: Vec<String> = std::env::args().collect();
+            if take_message(app.handle(), &args) {
+                *app.state::<App>().only_message.lock().unwrap() = true;
+            } else if !args.iter().any(|arg| arg == "--hidden") {
+                show(app.handle());
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && window.state::<App>().job.lock().unwrap().is_some()
-            {
-                api.prevent_close();
-                let _ = window.emit("close-refused", ());
+            if window.label() == "message" {
+                if let tauri::WindowEvent::Destroyed = event {
+                    let state = window.state::<App>();
+                    state.messages.lock().unwrap().clear();
+                    if *state.only_message.lock().unwrap() {
+                        window.app_handle().exit(0);
+                    }
+                }
+            } else if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if *window.state::<App>().stay.lock().unwrap() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if !may_quit(window.app_handle()) {
+                    api.prevent_close();
+                }
             }
         })
         .run(tauri::generate_context!())

@@ -3,7 +3,7 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 
 ### N-001 · 2026-12-27 · reg load and bcdboot fail inside the Claude desktop app
 - reg load gives 'The filename or extension is too long' and bcdboot exits 193 in processes started from the app, even elevated.
-- The same reg load worked outside it, and both work in WinPE. Not a wimback bug: run e2e.ps1 from a normal elevated window.
+- The same reg load worked outside it, and both work in WinPE. Not a AWBack bug: run e2e.ps1 from a normal elevated window.
 - tags: env, test
 
 ### N-002 · 2026-12-27 · Booting the test disks in VMware
@@ -22,7 +22,7 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - tags: wimlib, gui
 
 ### N-005 · 2026-12-27 · Driving the GUI in a test
-- copy target/debug/wimback-gui.exe and wimback.exe next to a wimlib folder (debug has no administrator manifest)
+- copy target/debug/AWBack-gui.exe and AWBack.exe next to a wimlib folder (debug has no administrator manifest)
 - set WEBVIEW2_USER_DATA_FOLDER to a temp folder and WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333, then use CDP from node
 - use a made-up image named <COMPUTERNAME>-C.wim. Never send a usb job to a real disk number
 - tags: gui, test
@@ -36,3 +36,15 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - vmcli needs full Windows paths for the .vmx, or it says the VM is offline
 - manage-bde -lock fails in WinPE; reboot the VM to get a locked disk again
 - tags: test, vm, bitlocker
+
+### N-008 · 2026-12-28 · WebView2 of the window in tests
+- Tauri always makes the folder ir.awback.gui in the real LOCALAPPDATA, even with WEBVIEW2_USER_DATA_FOLDER; take_over_old_data therefore looks for EBWebView in it, not for the folder
+- set LOCALAPPDATA to a made-up folder too, or the test moves the real data
+- one instance at a time: a second start only shows the first one, also in a test
+- tags: gui, test
+
+### N-009 · 2026-12-28 · Testing an ISO in VMware
+- a cdrom-image needs a full path in the .vmx; with a relative one the VM starts without a disc and says No Media
+- the lines 'Guest: Status upon boot failure' in vmware.log tell why the firmware gave up
+- without boot.wim the ISO is 46 MB and still shows whether the boot manager starts (0xc000000f)
+- tags: vm, test, iso

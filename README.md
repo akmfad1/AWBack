@@ -1,26 +1,29 @@
-# wimback
+# AWBack
 
 پشتیبان کامل از درایو ویندوز یا از چند پوشه (در حالی که ویندوز روشن است) در یک فایل WIM، و بازیابی سریع با فلش WinPE.
 کار اصلی را `wimlib` انجام می‌دهد؛ این برنامه عکس لحظه‌ای، نگه‌داری نسخه‌ها، انتخاب امن مقصد و بوت را مدیریت می‌کند.
 
-پوشه `dist` همه چیز را دارد: `wimback-gui.exe` (پنجره گرافیکی)، `wimback.exe` (خط فرمان) و پوشه `wimlib`. این سه باید
+پوشه `dist` همه چیز را دارد: `AWBack-gui.exe` (پنجره گرافیکی)، `AWBack.exe` (خط فرمان) و پوشه `wimlib`. این سه باید
 کنار هم بمانند.
 
 ## پنجره گرافیکی
 
-`wimback-gui.exe` را باز کنید (دسترسی Administrator می‌خواهد). رنگ تأکیدی پنجره وضعیت پشتیبان است: سبز یعنی تازه است،
-کهربایی یعنی بیش از ۷ روز گذشته، قرمز یعنی پشتیبانی نیست، دیسکش وصل نیست یا آخرین اجرا ناموفق بوده، و آبی یعنی کاری در
-حال انجام است. فهرست کناری وضعیت همه پشتیبان‌ها را یک‌جا نشان می‌دهد. ظاهر تیره یا روشن از تنظیم ویندوز می‌آید.
+`AWBack-gui.exe` را باز کنید (دسترسی Administrator می‌خواهد). رنگ تأکیدی پنجره وضعیت پشتیبان است: سبز یعنی تازه است،
+کهربایی یعنی بیش از ۷ روز گذشته (در تنظیمات برنامه عوض می‌شود)، قرمز یعنی پشتیبانی نیست، دیسکش وصل نیست یا آخرین اجرا ناموفق بوده، و آبی یعنی کاری در
+حال انجام است. فهرست کناری وضعیت همه پشتیبان‌ها را یک‌جا نشان می‌دهد.
 
 - **فهرست کناری**: انتخاب پشتیبان، «پشتیبان تازه» (کل یک درایو یا چند پوشه) و جای خالی دیسک پشتیبان.
 - **خانه**: گرفتن پشتیبان، بررسی سلامت، نمودار حجم اضافه‌شده در هر اجرا، و نسخه‌ها با دیدن فایل‌ها یا حذف هر کدام. هنگام
   کار، پیشرفت و نمودار سرعت.
 - **فایل‌ها**: مرور و جست‌وجوی یک نسخه و بازگرداندن فایل یا پوشه به جایی دیگر. فایل موجود رونویسی نمی‌شود.
 - **گزارش**: هر اجرا با حجم اضافه‌شده، مدت و فضای آزادشده، یا علت شکست.
-- **تنظیمات**: پوشه‌ها، مقصد، زمان‌بندی، مدت نگه‌داری و آنچه ذخیره نمی‌شود. زمان‌بندی روزانه، روزهای هفته یا ماهانه است؛
+- **تنظیمات پشتیبان**: پوشه‌ها، مقصد، زمان‌بندی، مدت نگه‌داری و آنچه ذخیره نمی‌شود. زمان‌بندی روزانه، روزهای هفته یا ماهانه است؛
   یک بار، دو بار یا هر چند ساعت. اگر رایانه سر ساعت خاموش باشد، پس از روشن شدن اجرا می‌شود. به جای ساعت می‌شود رویداد
   انتخاب کرد: وصل شدن دیسک، ورود به ویندوز یا قفل شدن رایانه. دستور پیش و پس از کار هم همین‌جاست.
-- **فلش نجات**: ساخت فلش بازیابی.
+- **فلش نجات**: ساخت فلش بازیابی، یا همان محیط به شکل فایل ISO.
+- **تنظیمات برنامه**: باز شدن کنار ساعت با ورود به ویندوز، ماندن کنار ساعت با بستن پنجره، ظاهر تیره یا روشن، اندازه نوشته‌ها و
+  زمان هشدار. پشتیبان‌های زمان‌بندی‌شده را Task Scheduler ویندوز اجرا می‌کند و به باز بودن برنامه نیاز ندارند؛ فقط باید وارد
+  ویندوز شده باشید (قفل بودن صفحه اشکالی ندارد).
 
 بازیابی کل ویندوز در پنجره نیست و فقط از فلش (یا دستور `restore`) انجام می‌شود، چون ویندوز روشن را نمی‌شود جایگزین کرد.
 
@@ -29,22 +32,22 @@
 ## کار روزمره
 
 ```powershell
-.\wimback.exe backup --to E:\Backup
-.\wimback.exe schedule --to E:\Backup --time 20:00 --day FRI
-.\wimback.exe list E:\Backup\PC-C.wim
-.\wimback.exe verify E:\Backup\PC-C.wim
-.\wimback.exe extract E:\Backup\PC-C.wim --index 2 --to D:\Restored \Users\me\Documents
-.\wimback.exe delete E:\Backup\PC-C.wim --index 1
-.\wimback.exe compact E:\Backup\PC-C.wim
-.\wimback.exe unschedule
+.\AWBack.exe backup --to E:\Backup
+.\AWBack.exe schedule --to E:\Backup --time 20:00 --day FRI
+.\AWBack.exe list E:\Backup\PC-C.wim
+.\AWBack.exe verify E:\Backup\PC-C.wim
+.\AWBack.exe extract E:\Backup\PC-C.wim --index 2 --to D:\Restored \Users\me\Documents
+.\AWBack.exe delete E:\Backup\PC-C.wim --index 1
+.\AWBack.exe compact E:\Backup\PC-C.wim
+.\AWBack.exe unschedule
 ```
 
 پشتیبان از چند پوشه، با نام دلخواه:
 
 ```powershell
-.\wimback.exe backup --to E:\Backup --name MySource --folder D:\Work --folder D:\Photos --exclude node_modules --exclude *.tmp --keep-days 7 --compact
-.\wimback.exe schedule --to E:\Backup --name MySource --folder D:\Work --time 09:00 --time 15:01 --day SAT --day WED --wake
-.\wimback.exe unschedule --name MySource
+.\AWBack.exe backup --to E:\Backup --name MySource --folder D:\Work --folder D:\Photos --exclude node_modules --exclude *.tmp --keep-days 7 --compact
+.\AWBack.exe schedule --to E:\Backup --name MySource --folder D:\Work --time 09:00 --time 15:01 --day SAT --day WED --wake
+.\AWBack.exe unschedule --name MySource
 ```
 
 - `--exclude` یک نام (مثل `*.tmp`) یا یک مسیر (مثل `C:\Users\*\Downloads`) را کنار می‌گذارد. با چند پوشه فقط نام پذیرفته می‌شود.
@@ -65,8 +68,8 @@
 - حذف نسخه کهنه فضا را فوری آزاد نمی‌کند؛ `compact` آزاد می‌کند و موقتاً به‌اندازه خود فایل جای خالی می‌خواهد.
 - هر بار همه فایل‌ها خوانده می‌شوند تا تغییر فایل‌های باز (مثل پایگاه داده) جا نماند. Windows Defender هر فایل را
   هنگام خواندن اسکن می‌کند و بیشتر زمان همین است؛ برای اجرای شبانه مشکلی نیست.
-- نتیجه هر اجرا در `C:\ProgramData\wimback\wimback.log` و کنار فایل پشتیبان نوشته می‌شود؛ پس اگر دیسک پشتیبان وصل نباشد هم ثبت می‌شود.
-- اگر پشتیبان زمان‌بندی‌شده گرفته نشود، ویندوز پیام نشان می‌دهد؛ برای شکست‌های پشت‌سرهم، روزی یک بار.
+- نتیجه هر اجرا در `C:\ProgramData\AWBack\AWBack.log` و کنار فایل پشتیبان نوشته می‌شود؛ پس اگر دیسک پشتیبان وصل نباشد هم ثبت می‌شود.
+- اگر پشتیبان زمان‌بندی‌شده گرفته نشود، برنامه پیام نشان می‌دهد؛ برای شکست‌های پشت‌سرهم، روزی یک بار.
 - مقصد باید NTFS یا exFAT یا پوشه شبکه باشد، و بهتر است روی دیسک فیزیکی دیگری باشد.
 
 ## فلش بازیابی (یک بار)
@@ -75,9 +78,18 @@
 ساخت چند دقیقه طول می‌کشد، چون پشتیبانی BitLocker به WinPE اضافه می‌شود.
 
 ```powershell
-.\wimback.exe disks
-.\wimback.exe usb --disk 1
+.\AWBack.exe disks
+.\AWBack.exe usb --disk 1
 ```
+
+به جای فلش می‌شود فایل ISO ساخت، برای ماشین مجازی یا فلشی که با Ventoy یا Rufus ساخته می‌شود. این کار چیزی را پاک نمی‌کند، ولی
+فایل ISO هم‌نام را جایگزین می‌کند:
+
+```powershell
+.\AWBack.exe iso D:\AWBack.iso
+```
+
+ISO فقط در حالت UEFI بالا می‌آید.
 
 بعد یک بار رایانه را با آن روشن کنید تا مطمئن شوید بالا می‌آید و دیسک پشتیبان را می‌بیند.
 
@@ -105,7 +117,7 @@
 
 ```powershell
 cargo build --release --workspace
-Copy-Item target\release\wimback.exe, target\release\wimback-gui.exe dist
+Copy-Item target\release\AWBack.exe, target\release\AWBack-gui.exe dist
 powershell -ExecutionPolicy Bypass -File test\e2e.ps1 -Work C:\Temp\wbtest
 powershell -ExecutionPolicy Bypass -File test\e2e-folders.ps1 -Work C:\Temp\wbtest2
 ```

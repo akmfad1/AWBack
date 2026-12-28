@@ -8,7 +8,7 @@
 }
 
 :root {
-  color-scheme: light dark; /* as Windows is set */
+  color-scheme: light dark; /* as Windows is set, unless the settings of the program say otherwise */
   --canvas: light-dark(#e6e8ee, #07080b);
   --base: light-dark(#fbfbfd, #0d0e13);
   --overlay: light-dark(#fff, #1a1b23);
@@ -96,7 +96,7 @@ aside { display: flex; flex-direction: column; padding: 10px; }
 #disk .track i { background: var(--text-3); }
 
 /* The sheet and its title bar */
-main { display: grid; grid-template-rows: 46px minmax(0, 1fr); background: var(--base); border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--divider), 0 10px 30px -14px rgb(0 0 0 / 0.4); }
+main { display: grid; grid-template: 46px minmax(0, 1fr) / minmax(0, 1fr); background: var(--base); border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--divider), 0 10px 30px -14px rgb(0 0 0 / 0.4); }
 header { display: flex; align-items: stretch; padding-inline-start: 14px; border-bottom: 1px solid var(--divider); }
 nav { display: flex; gap: 2px; }
 nav button { padding: 0 12px; color: var(--text-2); font-weight: 500; position: relative; }
@@ -108,7 +108,7 @@ nav button:focus-visible, .window button:focus-visible { outline-offset: -4px; }
 .window button { width: 46px; display: grid; place-items: center; transition: background 0.15s; }
 .window button:hover { background: var(--control-hover); color: var(--text); }
 .window .close:hover { background: #c42b1c; color: white; }
-.window svg { width: 14px; height: 14px; }
+.window svg { width: 15px; height: 15px; stroke-width: 1.5; }
 section { min-height: 0; }
 .page { height: 100%; padding: 22px 26px 0; display: flex; flex-direction: column; }
 footer { display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 0 10px; font-size: 12px; color: var(--text-2); grid-column: 1 / -1; }
@@ -128,7 +128,15 @@ footer { display: flex; align-items: center; justify-content: space-between; gap
 .quiet:not(:disabled):hover { background: var(--control-hover); color: var(--text); }
 .field { background: var(--control); border: 0; box-shadow: inset 0 0 0 1px var(--control-line); border-radius: 8px; padding: 4px 11px; min-height: 34px; font-weight: 500; }
 .field::placeholder { color: var(--text-3); font-weight: 400; }
-option { background: var(--overlay); }
+select.field, ::picker(select) { appearance: base-select; }
+select.field { display: inline-flex; align-items: center; min-width: 150px; background: light-dark(#fff, #090a0e); cursor: pointer; }
+select.field:hover { background: light-dark(#f6f7fa, #101117); }
+select.field::picker-icon { content: ""; width: 14px; height: 14px; margin-inline-start: auto; background: var(--text-3); mask: url(chevrons.svg) center / contain; }
+::picker(select) { margin-block: 4px; padding: 4px; border: 1px solid var(--control-line); border-radius: 10px; background: var(--overlay); color: var(--text); box-shadow: 0 14px 34px -10px rgb(0 0 0 / 0.5); scrollbar-width: thin; }
+option { padding: 4px 10px; border-radius: 7px; }
+option:hover, option:focus-visible { background: var(--control-hover); outline: 0; }
+option:checked { background: color-mix(in srgb, var(--solid) 15%, transparent); font-weight: 600; }
+option::checkmark { display: none; }
 .check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .check input { appearance: none; width: 34px; height: 20px; flex: none; border-radius: 99px; cursor: pointer; background: radial-gradient(circle at calc(100% - 10px) 50%, #fff 7px, transparent 7.6px) var(--off); }
 .check input:checked { background: radial-gradient(circle at 10px 50%, #fff 7px, transparent 7.6px) var(--solid); }
@@ -254,8 +262,20 @@ textarea.field { width: 100%; resize: vertical; font: 13px/1.7 Consolas, monospa
 #sticks small { display: block; font-size: 13px; color: var(--text-2); }
 .confirm { margin-top: 20px; max-width: 680px; }
 .confirm .tools input { width: 200px; }
+#iso { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--divider); max-width: 680px; }
+#iso .button { margin-top: 10px; }
 .steps { list-style: persian; margin-top: 28px; padding: 18px 22px 0 0; border-top: 1px solid var(--divider); max-width: 680px; }
 .steps li { padding-inline-start: 6px; margin-bottom: 6px; }
+
+/* The window about a failed backup */
+.message { display: block; padding: 8px; }
+.message main { display: block; max-height: 464px; padding: 14px 18px 16px; }
+.message .brand { padding: 0 0 8px; font-size: 14px; }
+#messages { max-height: 350px; overflow-y: auto; }
+#messages article + article { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider); }
+#messages h2 { font-size: 18px; line-height: 1.6; font-weight: 700; }
+#messages p { margin-top: 4px; color: var(--text-2); overflow-wrap: anywhere; user-select: text; white-space: pre-line; }
+.buttons { display: flex; gap: 8px; margin-top: 16px; }
 
 /* Result of the last action */
 #note {

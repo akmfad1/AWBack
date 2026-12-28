@@ -1,4 +1,4 @@
-//! wimback: full Windows drive backup to a WIM file and quick recovery from WinPE.
+//! AWBack: full Windows drive backup to a WIM file and quick recovery from WinPE.
 
 pub mod backup;
 pub mod browse;
@@ -16,7 +16,7 @@ use std::process::Command;
 use windows_sys::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 
 #[derive(Parser)]
-#[command(version, about)]
+#[command(name = "AWBack", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -75,6 +75,11 @@ enum Cmd {
         /// Disk number, see `disks`
         #[arg(long)]
         disk: u32,
+    },
+    /// Make the recovery disk as an ISO file, for a virtual machine or a USB disk with several systems (administrator)
+    Iso {
+        /// File to write, ending with .iso; an existing one is replaced
+        file: PathBuf,
     },
 }
 
@@ -222,11 +227,16 @@ pub fn system_letter() -> Result<char> {
 
 /// Runs a Windows tool quietly; its output is shown only when it fails.
 pub fn tool<S: AsRef<OsStr>>(program: &str, args: &[S]) -> Result<()> {
-    let out = Command::new(program).args(args).output().with_context(|| format!("could not start {program}"))?;
+    quietly(Command::new(program).args(args))
+}
+
+fn quietly(command: &mut Command) -> Result<()> {
+    let program = command.get_program().display().to_string();
+    let out = command.output().with_context(|| format!("could not start {program}"))?;
     if !out.status.success() {
         bail!(
             "{program} {} failed ({}):\n{}{}",
-            args[0].as_ref().display(),
+            command.get_args().next().unwrap_or_default().display(),
             out.status,
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
@@ -282,7 +292,7 @@ fn list(image: &Path) -> Result<()> {
 
 pub fn run() -> Result<()> {
     let command = Cli::parse().command;
-    if matches!(command, Cmd::Backup(_) | Cmd::Schedule { .. } | Cmd::Unschedule { .. } | Cmd::Restore(_) | Cmd::Usb { .. }) {
+    if matches!(command, Cmd::Backup(_) | Cmd::Schedule { .. } | Cmd::Unschedule { .. } | Cmd::Restore(_) | Cmd::Usb { .. } | Cmd::Iso { .. }) {
         need_admin()?;
     }
     // Backups take hours; the computer must not go to sleep meanwhile. Ends with the program.
@@ -302,5 +312,6 @@ pub fn run() -> Result<()> {
         }
         Cmd::Restore(args) => restore::restore(args),
         Cmd::Usb { disk } => media::make_usb(disk),
+        Cmd::Iso { file } => media::make_iso(&file),
     }
 }

@@ -2,45 +2,45 @@
 Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
-Stages 1 and 2 of the plan for the remaining Acronis features are done, committed and built in `dist`.
-The window has a new look (D-015), committed and built in `dist`.
-Nothing has been tried with a real backup disk on the real PC.
+Renamed from wimback to AWBack (D-016), with a rescue ISO, settings of the program itself and the failure message in its own look.
+Built in `dist`, tested, committed on `main`, not pushed yet. Nothing has been tried with a real backup disk on the real PC.
 
-## Done recently (stage 2)
-- `schedule --on connect|logon|lock`: at most one backup a day, silent without the backup disk (`--if-due`, D-013).
-- `--before` / `--after` commands (D-014). Both are in the settings page of the window.
-- The rescue USB has BitLocker, and `restore` asks for the recovery key or password of locked drives (I-003).
-- `test/e2e-folders.ps1`: 32 of 32 passed on 2026-12-28, including a run started by a connected virtual disk. The rescue USB image was
-  booted in a VM and opened an encrypted disk. The settings page was driven in the real window (debug build, not elevated).
-
-## Done recently (new look, 2026-12-28)
-- `gui/ui` only: sidebar with the state of every backup, chart of what each run added, progress page with speed, dark and light.
-- Every page was seen with made-up data in a browser, dark and light, also at the smallest window size. In the real window (debug, not
-  elevated) with a made-up image: list, verify with live speed, files, extract and delete worked without script errors.
+## Done recently (2026-12-28)
+- `AWBack iso FILE` and a button on the rescue page (D-017). Its boot was tried in VMware up to the restore question, also with Secure Boot (I-004).
+- Page "تنظیمات برنامه": start at sign-in (task `AWBack`), stay next to the clock, theme, text size, days until amber (D-018).
+- Window buttons and select boxes after the user's pictures. The page no longer overflows with a long path in a small window.
+- A failed scheduled backup is shown by `AWBack-gui.exe --message` (D-019).
+- The user's task `wimback حیح` was moved to `AWBack حیح` with the new program. GitHub repo and the `projects` registry were renamed.
 
 ## Next steps
-1. User opens `dist\wimback-gui.exe` and sets up the folder backup that Acronis does now (7 days, 15:01 daily).
-2. User connects an external disk (C uses about 470 GB; NTFS or exFAT) and takes the first backup of C.
-3. Make the rescue USB, boot from it and stop before typing ERASE.
+1. Push. Then the folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
+   window (tasks hold the full path), and fix the path in the `projects` registry.
+2. User opens `dist\AWBack-gui.exe`; the list of backups made with the old name must still be there.
+3. User sets up the folder backup that Acronis does now (7 days, 15:01 daily), then takes the first backup of C (about 470 GB, NTFS or exFAT).
+4. Make the rescue USB or ISO, start the real PC from it and stop before typing ERASE.
 
 ## Left out on purpose
 Splitting (NTFS/exFAT only), incremental chains, nonstop, mobile, cloud. Second copy: a second folder plan.
+Not there yet, on request: runs while nobody is signed in, delay of missed runs, all hidden or system files left out, paths left out with
+several folders, turning the PC off after a scheduled run, e-mail.
 
 ## Untested / needs the user
-- The logon and lock triggers were created but never fired in a test; only the connected disk was.
+- The start at sign-in: the task was made and removed in a test, but no real sign-in. The logon and lock triggers of backups likewise.
+- Moving the real window data of the old name was tried only with a made-up folder.
 - A run killed half-way (power cut, sign-out) leaves no line in the log and no message, and `--after` does not run.
-- In the GUI: a real backup, cancel, saving a schedule, shutdown after a backup, making a USB disk, the folder pickers, the
+- In the GUI: a real backup, cancel, saving a schedule, shutdown after a backup, making a USB disk or an ISO, the folder pickers, the
   release build with its administrator prompt. They need an administrator or a person.
 - `test/e2e.ps1` (boot files, whole disk, USB) was not run again since `main.rs` became `lib.rs`. It needs a normal
   elevated window outside the Claude app (N-001, N-007).
 - A real Windows 11 image: the VM test system was WinPE, not Windows 11.
 - A real USB stick, and Secure Boot with the installed ADK WinPE (build 17763, 2018). If it does not boot, use a newer ADK.
 - First backup speed of C: Defender scans every file read (365 MB / 9.6k files took 10 s cold, 2.5 s warm).
-- Private GitHub repo: `akmfad1/wimback`, branch `main`. The programs in `dist` are not in git; build and copy them.
+- Private GitHub repo: `akmfad1/AWBack`, branch `main`. The programs in `dist` are not in git; build and copy them.
+- Drive D is nearly full; build with `CARGO_TARGET_DIR` on C if needed.
 - Keep Acronis until a real restore has been proven.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · d131137 2026-12-28 Add event schedules, commands around a backup and BitLocker rescue · 8 uncommitted
-**Last log entry:** 2026-12-28 09:37 · main@d131137 · New look of the window after Prism and Argus
+**Git:** main · 0db6532 2026-12-28 Redraw the window: backup list, growth and speed charts, dark and light · 28 uncommitted
+**Last log entry:** 2026-12-28 10:33 · main@0db6532 · Renamed to AWBack; rescue ISO, program settings, message window, buttons and select boxes
 <!-- auto:end -->

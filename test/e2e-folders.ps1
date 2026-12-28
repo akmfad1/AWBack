@@ -2,7 +2,7 @@
 # e2e-folders.ps1 -Work <empty folder>. It also works inside the Claude app, unlike e2e.ps1 (no boot files here).
 param([Parameter(Mandatory)][string]$Work)
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot '..\dist\wimback.exe' | Resolve-Path
+$exe = Join-Path $PSScriptRoot '..\dist\AWBack.exe' | Resolve-Path
 New-Item -ItemType Directory -Force $Work | Out-Null
 $log = Join-Path $Work 'log.txt'
 $script:failed = 0
@@ -12,7 +12,7 @@ function Invoke-Exe([string[]]$a, [string]$answer = 'no') {
     $ErrorActionPreference = 'Continue'
     $script:out = ($answer | & $exe @a 2>&1 | ForEach-Object { "$_" }) -join "`n"
     $script:code = $LASTEXITCODE
-    Write-Log "wimback $a -> $code"
+    Write-Log "AWBack $a -> $code"
     $out -split '[\r\n]+' | Where-Object { $_.Trim() -and $_ -notmatch '% ?\)? ?done' } | Select-Object -Last 8 | Out-File $log -Append -Encoding utf8
 }
 # Windows PowerShell does not escape quotes in arguments, so here it is done for it.
@@ -21,21 +21,25 @@ function Invoke-Native([string[]]$a) {
     $p = Start-Process $exe $line -Wait -PassThru -NoNewWindow -RedirectStandardOutput "$Work\o.txt" -RedirectStandardError "$Work\e.txt"
     $script:code = $p.ExitCode
     $script:out = (Get-Content "$Work\o.txt", "$Work\e.txt" -Encoding utf8) -join "`n"
-    Write-Log "wimback $line -> $code"
+    Write-Log "AWBack $line -> $code"
 }
 $vhd = Join-Path $Work 'src.vhd'
 $vhd2 = Join-Path $Work 'other.vhd'
-$task = 'wimback WbTest'
-$pcLog = "$env:ProgramData\wimback\wimback.log"
+$task = 'AWBack WbTest'
+$pcLog = "$env:ProgramData\AWBack\AWBack.log"
 Add-Type -Namespace Wb -Name Win -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
 [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 '@
+$messageTitle = (-join [char[]](0x67E, 0x6CC, 0x627, 0x645)) + ' AWBack'
 # The message about a failed backup; closes it so that the next check starts without one.
 function Test-Message {
-    Start-Sleep 2
-    $h = [Wb.Win]::FindWindowW('#32770', 'wimback')
-    if ($h -ne [IntPtr]::Zero) { [Wb.Win]::PostMessageW($h, 0x10, 0, 0) | Out-Null; return $true }
+    foreach ($try in 1..20) {
+        Start-Sleep -Milliseconds 500
+        $h = [Wb.Win]::FindWindowW('Tauri Window', $messageTitle)
+        if ($h -ne [IntPtr]::Zero -and [Wb.Win]::IsWindowVisible($h)) { [Wb.Win]::PostMessageW($h, 0x10, 0, 0) | Out-Null; return $true }
+    }
     return $false
 }
 try {
@@ -81,7 +85,7 @@ try {
     Invoke-Exe @('list', $wim); Assert-That 'one backup is left' (($out -split "`n").Count -eq 1)
     Invoke-Exe (@('backup') + $plan + '--keep-days=7')
     Invoke-Exe @('list', $wim); Assert-That 'backups of the last days stay' (($out -split "`n").Count -eq 2)
-    $last = Get-Content "$bak\wimback.log" -Encoding utf8 | Select-Object -Index 1
+    $last = Get-Content "$bak\AWBack.log" -Encoding utf8 | Select-Object -Index 1
     Assert-That 'log has the numbers' ($last -match 'WbTest: OK, \d+ s, data \d+, added \d+, freed \d{8,}$')
 
     # Three more 20 MB files, of which only two fit under the limit; the second backup has the data of the first.
@@ -145,7 +149,7 @@ try {
     Assert-That 'task created' ($code -eq 0 -and (Get-ScheduledTask $task).Triggers.Count -eq 2 -and (Get-ScheduledTask $task).Settings.WakeToRun)
     Invoke-Exe @('unschedule', '--name=WbTest')
     Assert-That 'task removed' ($code -eq 0 -and -not (Get-ScheduledTask $task -ErrorAction SilentlyContinue))
-    Assert-That 'no temporary files left' (-not (Get-ChildItem $env:TEMP -Filter 'wimback-*.txt') -and -not (Get-ChildItem $env:TEMP -Filter 'wimback-*.xml'))
+    Assert-That 'no temporary files left' (-not (Get-ChildItem $env:TEMP -Filter 'AWBack-*.txt') -and -not (Get-ChildItem $env:TEMP -Filter 'AWBack-*.xml'))
 } catch { $script:failed++; Write-Log "ERROR $_ $($_.ScriptStackTrace)" }
 finally {
     foreach ($file in $vhd, $vhd2) {

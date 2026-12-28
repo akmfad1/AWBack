@@ -20,7 +20,7 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - why: a new partition has a new GUID and Windows could start with another letter; restoring to a second disk must not change this PC's boot order
 
 ### D-005 · 2026-12-27 · GUI with Tauri; recovery USB stays on the CLI
-- decision: separate crate gui/ (wimback-gui.exe, administrator manifest) in plain HTML/CSS/JS, Persian; it runs wimback.exe for jobs. Replaces 'no GUI' of D-001
+- decision: separate crate gui/ (AWBack-gui.exe, administrator manifest) in plain HTML/CSS/JS, Persian; it runs AWBack.exe for jobs. Replaces 'no GUI' of D-001
 - why: the user asked for a modern, bold UI; same stack as mi-home-desktop. WinPE has no WebView2, so the tested CLI stays there
 - design: the window colour is the backup status (green fresh, amber over 7 days, red problem, blue working), backups are layers
 - rejected: egui/Slint for one UI in both places (weaker Persian text and look, WinPE part would need new tests)
@@ -82,3 +82,27 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - the speed chart covers the whole phase: wimlib counts in whole GiB for large backups
 - replaces the design part of D-005
 - tags: gui
+
+### D-016 · 2026-12-28 · Renamed from wimback to AWBack
+- decision: programs AWBack.exe and AWBack-gui.exe, crates awback and awback-gui, tasks 'AWBack <id>', logs in ProgramData\AWBack, identifier ir.awback.gui, repo akmfad1/AWBack; handoff/log keeps the old name
+- the window moves its old WebView2 data (ir.wimback.gui) at the first start; the folder D:\Rust_Source\wimback kept its name, because tasks hold the full path of the program and an open Claude session was in it
+- tags: name
+
+### D-017 · 2026-12-28 · Rescue ISO with the disc writer of Windows
+- decision: 'AWBack iso FILE' puts the same media as the USB disk into an ISO with IMAPI2 (windows crate) and Boot\DVD\EFI\en-US\efisys_noprompt.bin of the running Windows; UEFI only, like restore
+- why: oscdimg is only in the ADK Deployment Tools, which are not installed here; no extra download
+- rejected: a BIOS boot entry (restore needs UEFI)
+- tags: iso, winpe
+
+### D-018 · 2026-12-28 · Settings of the program itself; start at sign-in is a task
+- decision: page 'app' in the window: start next to the clock at sign-in, stay there after closing, theme, text size, days until amber. Kept in localStorage.app, but start at sign-in is the task 'AWBack' itself
+- why a task: Windows does not start programs that need an administrator from the Run key. Plain schtasks options would end it after 72 hours
+- single-instance plugin: two windows would overwrite each other's localStorage
+- no own Windows service: Task Scheduler already is one and makes up missed runs; the limit is that the user must be signed in (InteractiveToken)
+- tags: gui, schedule
+
+### D-019 · 2026-12-28 · Failure message in a window of the program
+- decision: tell() starts AWBack-gui.exe --message TEXT (message.html, look and font of the window); WTSSendMessage stays only for when the window program cannot be started. Replaces the box of D-011; once a day as before
+- a running window gets the text through the single-instance plugin; a program started only for a message ends with it
+- ShellExecuteW, because a child of Command inherits the output pipe and whoever reads it would wait until the message is closed
+- tags: notify, gui

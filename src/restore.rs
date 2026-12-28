@@ -127,7 +127,7 @@ fn unlock_drives() -> Result<()> {
     Ok(())
 }
 
-/// Looks for wimback files in the root and first-level folders of every drive.
+/// Looks for AWBack files in the root and first-level folders of every drive.
 fn choose_image() -> Result<PathBuf> {
     unlock_drives()?;
     let mut found = vec![];
@@ -259,7 +259,7 @@ fn keep_letter_c(letter: char) -> Result<()> {
     let part = d.parts.iter().find(|p| p.number == part).context("the restored partition was not found")?;
     let data: String = b"DMIO:ID:".iter().chain(&part.id).map(|b| format!("{b:02X}")).collect();
 
-    let hive = r"HKLM\wimback-restore";
+    let hive = r"HKLM\AWBack-restore";
     tool("reg", &["load", hive, &format!(r"{letter}:\{SYSTEM_HIVE}")])?;
     let key = format!(r"{hive}\MountedDevices");
     let result = tool("reg", &["add", &key, "/v", r"\DosDevices\C:", "/t", "REG_BINARY", "/d", &data, "/f"]);

@@ -1,9 +1,10 @@
-use crate::{BackupArgs, Event, When, disk, drive_of, tool, wim};
+use crate::{BackupArgs, Event, When, disk, drive_of, quietly, wim};
 use anyhow::{Context, Error, Result, bail};
 use std::ffi::OsString;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf, absolute};
+use std::ptr::{null, null_mut};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 use windows_sys::Win32::System::RemoteDesktop::{
@@ -11,7 +12,8 @@ use windows_sys::Win32::System::RemoteDesktop::{
 };
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_RIGHT, MB_RTLREADING};
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_RIGHT, MB_RTLREADING, SW_SHOWNORMAL};
 
 /// Fast LZX: close to the size of the default level in much less time.
 const COMPRESS: &str = "--compress=LZX:20";
@@ -96,10 +98,10 @@ fn shell(command: &str) -> Result<()> {
     Ok(())
 }
 
-const LOG: &str = "wimback.log";
+const LOG: &str = "AWBack.log";
 
 fn log_folder() -> PathBuf {
-    PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join("wimback")
+    PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join("AWBack")
 }
 
 fn failed(outcome: &str) -> bool {
@@ -118,9 +120,12 @@ fn tell(args: &BackupArgs, error: &Error) {
     let text = if reason.starts_with(GOOD) {
         format!("پشتیبان «{}» گرفته شد، ولی دستور پس از آن ناموفق بود.\n\n{reason}", args.id())
     } else {
-        format!("پشتیبان «{}» گرفته نشد.\n\n{reason}\n\nبرای تلاش دوباره wimback را باز کنید.", args.id())
+        format!("پشتیبان «{}» گرفته نشد.\n\n{reason}", args.id())
     };
-    let (title, text) = (disk::wide("wimback"), disk::wide(&text));
+    if tell_in_window(&text) {
+        return;
+    }
+    let (title, text) = (disk::wide("AWBack"), disk::wide(&text));
     let bytes = |s: &[u16]| (s.len() * 2) as u32;
     let mut answer = 0;
     let shown = unsafe {
@@ -140,6 +145,17 @@ fn tell(args: &BackupArgs, error: &Error) {
     if shown == 0 {
         println!("WARNING: the message was not shown: {}", std::io::Error::last_os_error());
     }
+}
+
+/// Lets the window program show the message in its own look; false if it could not be started.
+/// ShellExecuteW, because a child of Command would inherit the output of this program and keep it open.
+fn tell_in_window(text: &str) -> bool {
+    let Ok(exe) = std::env::current_exe().map(|exe| exe.with_file_name("AWBack-gui.exe")) else { return false };
+    let (file, arguments) = (disk::wide(&exe.to_string_lossy()), disk::wide(&format!("--message {}", quoted(text))));
+    let started = unsafe {
+        ShellExecuteW(null_mut(), null(), file.as_ptr(), arguments.as_ptr(), null(), SW_SHOWNORMAL)
+    };
+    started as usize > 32
 }
 
 /// End time and outcome of the runs of one backup, oldest first.
@@ -162,7 +178,7 @@ struct TempFile(PathBuf);
 
 impl TempFile {
     fn new(name: &str, content: impl AsRef<[u8]>) -> Result<TempFile> {
-        let file = TempFile(std::env::temp_dir().join(format!("wimback-{}-{name}", std::process::id())));
+        let file = TempFile(std::env::temp_dir().join(format!("AWBack-{}-{name}", std::process::id())));
         std::fs::write(&file.0, content)?;
         Ok(file)
     }
@@ -377,20 +393,40 @@ fn check(args: &BackupArgs) -> Result<()> {
 }
 
 fn task_name(id: &str) -> String {
-    format!("wimback {id}")
+    format!("AWBack {id}")
 }
 
 /// The task is made from XML because the plain `schtasks` options cannot ask for a missed run to be
 /// made up later, stop on battery power and limit the command line to 261 characters.
 pub fn schedule(args: &BackupArgs, when: &When) -> Result<()> {
     check(args)?;
-    let xml = task_xml(args, when)?;
-    let file = TempFile::new("task.xml", xml.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())?;
     let task = task_name(&args.id());
-    tool("schtasks", &["/Create", "/F", "/TN", &task, "/XML", &file.0.to_string_lossy()])
-        .context("the task was not created")?;
+    create_task(&task, &task_xml(args, when)?)?;
     println!("Task \"{task}\" was created; it runs while you are signed in.");
     Ok(())
+}
+
+fn create_task(name: &str, xml: &str) -> Result<()> {
+    let file = TempFile::new("task.xml", xml.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())?;
+    schtasks(&["/Create", "/F", "/TN", name, "/XML", &file.0.to_string_lossy()]).context("the task was not created")
+}
+
+/// Without a console window, because the window of the program calls it too.
+fn schtasks(args: &[&str]) -> Result<()> {
+    quietly(Command::new("schtasks").args(args).creation_flags(CREATE_NO_WINDOW))
+}
+
+/// The task that opens the window when the user signs in. Windows does not start programs that need an
+/// administrator from its own list of startup apps. No backup has an empty id.
+const WINDOW_TASK: &str = "AWBack";
+
+/// Called by the window for itself.
+pub fn set_open_at_logon(on: bool) -> Result<()> {
+    if on { create_task(WINDOW_TASK, &xml(LOGON, false, "--hidden")?) } else { schtasks(&["/Delete", "/F", "/TN", WINDOW_TASK]) }
+}
+
+pub fn opens_at_logon() -> bool {
+    schtasks(&["/Query", "/TN", WINDOW_TASK]).is_ok()
 }
 
 /// An argument in quotes, the way Windows programs read it: backslashes are special only before a quote.
@@ -450,11 +486,12 @@ const DISK_CONNECTED: &str = "<EventTrigger><Subscription>\
     *[System[EventID=1006]][EventData[Data[@Name='Capacity']!='0']]\
     &lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription><Delay>PT30S</Delay></EventTrigger>";
 
+const LOGON: &str = "<LogonTrigger><Delay>PT1M</Delay></LogonTrigger>";
+
 fn task_xml(args: &BackupArgs, when: &When) -> Result<String> {
     const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const MONTHS: &str = "<January /><February /><March /><April /><May /><June /><July /><August /><September />\
                           <October /><November /><December />";
-    let escape = |s: String| s.replace('&', "&amp;").replace('<', "&lt;");
     let days = if let Some(date) = when.date {
         format!(
             "<ScheduleByMonth><DaysOfMonth><Day>{date}</Day></DaysOfMonth><Months>{MONTHS}</Months></ScheduleByMonth>"
@@ -476,10 +513,17 @@ fn task_xml(args: &BackupArgs, when: &When) -> Result<String> {
     };
     let on = |event: &Event| match event {
         Event::Connect => DISK_CONNECTED,
-        Event::Logon => "<LogonTrigger><Delay>PT1M</Delay></LogonTrigger>",
+        Event::Logon => LOGON,
         Event::Lock => "<SessionStateChangeTrigger><StateChange>SessionLock</StateChange></SessionStateChangeTrigger>",
     };
     let if_due = if when.on.is_empty() { "" } else { " --if-due" };
+    let triggers: String = when.time.iter().map(trigger).chain(when.on.iter().map(|e| on(e).to_string())).collect();
+    xml(&triggers, when.wake, &(command_line(args)? + if_due))
+}
+
+/// A task that runs this program.
+fn xml(triggers: &str, wake: bool, arguments: &str) -> Result<String> {
+    let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;");
     Ok(format!(
         "\u{feff}<?xml version=\"1.0\" encoding=\"UTF-16\"?>
 <Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">
@@ -499,21 +543,17 @@ fn task_xml(args: &BackupArgs, when: &When) -> Result<String> {
     <Arguments>{arguments}</Arguments>
   </Exec></Actions>
 </Task>",
-        triggers = when.time.iter().map(trigger).chain(when.on.iter().map(|e| on(e).to_string())).collect::<String>(),
-        wake = when.wake,
-        exe = escape(std::env::current_exe()?.display().to_string()),
-        arguments = escape(command_line(args)? + if_due),
+        exe = escape(&std::env::current_exe()?.display().to_string()),
+        arguments = escape(arguments),
     ))
 }
 
 pub fn unschedule(id: &str) -> Result<()> {
-    tool("schtasks", &["/Delete", "/F", "/TN", &task_name(id)])
+    schtasks(&["/Delete", "/F", "/TN", &task_name(id)])
 }
 
-pub fn is_scheduled(id: &str) -> Result<bool> {
-    let mut query = Command::new("schtasks");
-    query.args(["/Query", "/TN", &task_name(id)]).creation_flags(CREATE_NO_WINDOW);
-    Ok(query.output()?.status.success())
+pub fn is_scheduled(id: &str) -> bool {
+    schtasks(&["/Query", "/TN", &task_name(id)]).is_ok()
 }
 
 fn now() -> String {

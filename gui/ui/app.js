@@ -1,11 +1,10 @@
 "use strict";
-const { core: { invoke }, event: { listen }, window: tauriWindow, dialog } = window.__TAURI__;
+const { core: { invoke }, event: { listen }, window: tauriWindow, webview, dpi, dialog } = window.__TAURI__;
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 
 const DAYS = [["SAT", "شنبه"], ["SUN", "یکشنبه"], ["MON", "دوشنبه"], ["TUE", "سه‌شنبه"], ["WED", "چهارشنبه"], ["THU", "پنجشنبه"], ["FRI", "جمعه"]];
 const EVENTS = [["connect", "وصل شدن دیسک"], ["logon", "ورود به ویندوز"], ["lock", "قفل شدن رایانه"]];
-const LATE_AFTER_DAYS = 7;
 const ERASE_WORD = "پاک شود";
 
 const DRIVE_PLAN = {
@@ -22,6 +21,26 @@ let plan = plans.find((p) => p.id === localStorage.plan) ?? plans[0];
 function firstPlan() {
   const { source = "C", to = "", keep = 3, last = "" } = JSON.parse(localStorage.settings ?? "{}");
   return { ...DRIVE_PLAN, id: source, to, keep, last };
+}
+
+// Settings of the program itself. Whether it opens at sign-in is kept by Windows, as a task.
+const app = { theme: "", zoom: 1, late: 7, stay: false, ...JSON.parse(localStorage.app ?? "{}") };
+
+function useApp() {
+  localStorage.app = JSON.stringify(app);
+  root.style.colorScheme = app.theme; // empty: as Windows is set
+  webview.getCurrentWebview().setZoom(app.zoom);
+  fitWindow();
+  invoke("stay_after_close", { on: app.stay });
+}
+
+/** The smallest size of tauri.conf.json, for larger text. */
+async function fitWindow() {
+  const frame = tauriWindow.getCurrentWindow();
+  const [width, height] = [880 * app.zoom, 600 * app.zoom];
+  await frame.setMinSize(new dpi.LogicalSize(width, height));
+  const now = (await frame.innerSize()).toLogical(await frame.scaleFactor());
+  if (now.width < width || now.height < height) await frame.setSize(new dpi.LogicalSize(Math.max(now.width, width), Math.max(now.height, height)));
 }
 
 function savePlans() {
@@ -169,7 +188,7 @@ function status(p, state) {
   if (failure) return ["alarm", "آخرین پشتیبان ناموفق بود.", failure, "آخرین اجرا ناموفق بود"];
   if (!newest) return ["alarm", "هنوز پشتیبانی ندارید.", p.drive ? "اولین بار کل درایو خوانده می‌شود و چند ساعت طول می‌کشد. رایانه را روشن بگذارید." : "اولین بار همه پوشه‌ها خوانده می‌شوند.", "بدون نسخه"];
   const days = daysAgo(timeOf(newest.name));
-  return days > LATE_AFTER_DAYS
+  return days > app.late
     ? ["late", `${number.format(days)} روز است پشتیبان نگرفته‌اید.`, "", ago(days)]
     : ["safe", `${ago(days)} ذخیره شد.`, "", `${ago(days)} ذخیره شد`];
 }
@@ -339,6 +358,7 @@ const JOBS = {
   schedule: ["در حال ذخیره زمان‌بندی", "زمان‌بندی ذخیره شد.", "زمان‌بندی ذخیره نشد."],
   unschedule: ["در حال خاموش کردن زمان‌بندی", "زمان‌بندی خاموش شد.", "زمان‌بندی خاموش نشد."],
   usb: ["در حال ساخت فلش نجات", "فلش نجات آماده است. یک بار رایانه را با آن روشن کنید تا مطمئن شوید.", "فلش نجات ساخته نشد."],
+  iso: ["در حال ساخت فایل ISO نجات", "فایل ISO آماده است. یک بار با آن رایانه یا ماشین مجازی را روشن کنید تا مطمئن شوید.", "فایل ISO ساخته نشد."],
 };
 
 const PHASES = [
@@ -347,6 +367,8 @@ const PHASES = [
   [/^Verifying/, "بررسی سلامت"],
   [/^Extracting/, "بیرون آوردن فایل‌ها"],
   [/^Copying WinPE/, "کپی فایل‌های راه‌انداز"],
+  [/^Adding BitLocker/, "افزودن BitLocker؛ چند دقیقه طول می‌کشد"],
+  [/^Writing the ISO/, "نوشتن فایل ISO"],
 ];
 const UNITS = { bytes: "بایت", KiB: "کیلوبایت", MiB: "مگابایت", GiB: "گیگابایت", TiB: "ترابایت" };
 const bytesIn = (amount, unit) => amount * 1024 ** Object.keys(UNITS).indexOf(unit);
@@ -468,6 +490,8 @@ listen("job-end", async ({ payload: [ok, output] }) => {
   show(page);
 });
 
+// Days may have passed next to the clock.
+listen("shown", () => job || refresh());
 listen("close-refused", () => note("کار هنوز تمام نشده است. پنجره را کوچک کنید، یا اول کار را لغو کنید."));
 
 /* ---------- files ---------- */
@@ -595,12 +619,12 @@ const options = (select, pairs, value) => {
 };
 
 /** Buttons of which one, or any number, can be on. */
-function choices(box, type, pairs, isOn, onchange) {
+function choices(box, type, pairs, isOn, onchange, redraw = renderSettings) {
   box.replaceChildren(...pairs.map(([value, text]) => {
     const input = element("input", { type, name: box.id || "kind", checked: isOn(value) });
     input.onchange = () => {
       onchange(value, input.checked);
-      renderSettings();
+      redraw();
     };
     return element("label", { className: "choice" }, input, element("span", { textContent: text }));
   }));
@@ -823,6 +847,46 @@ $("make-usb").onclick = () => {
   start({ kind: "usb", disk: stick.number, model: stick.model, size: stick.size });
 };
 
+$("make-iso").onclick = async () => {
+  const file = await dialog.save({ title: "فایل ISO کجا ذخیره شود؟", defaultPath: "AWBack.iso", filters: [{ name: "ISO", extensions: ["iso"] }] });
+  if (file) start({ kind: "iso", file });
+};
+
+/* ---------- settings of the program ---------- */
+
+async function renderApp() {
+  $("app-stay").checked = app.stay;
+  choices($("app-theme"), "radio", [["", "مثل ویندوز"], ["light", "روشن"], ["dark", "تیره"]], (value) => app.theme === value, (value) => {
+    app.theme = value;
+    useApp();
+  }, renderApp);
+  options($("app-zoom"), [[1, "معمولی"], [1.1, "بزرگ"], [1.25, "خیلی بزرگ"]], app.zoom);
+  options($("app-late"), [1, 3, 7, 14, 30].map((days) => [days, `${number.format(days)} روز`]), app.late);
+  $("app-logon").checked = await invoke("opens_at_logon");
+}
+
+$("app-logon").onchange = async () => {
+  try {
+    await invoke("set_open_at_logon", { on: $("app-logon").checked });
+  } catch (error) {
+    failed("تنظیم ذخیره نشد.", error);
+  }
+  renderApp();
+};
+$("app-stay").onchange = () => {
+  app.stay = $("app-stay").checked;
+  useApp();
+};
+$("app-zoom").onchange = () => {
+  app.zoom = Number($("app-zoom").value);
+  useApp();
+};
+$("app-late").onchange = () => {
+  app.late = Number($("app-late").value);
+  useApp();
+  render();
+};
+
 // Notices a USB disk or the backup disk being connected or removed.
 setInterval(async () => {
   if (job || document.hidden || !["home", "usb"].includes(page)) return;
@@ -847,6 +911,7 @@ function show(name) {
   if (name === "report") renderReport();
   if (name === "settings") renderSettings();
   if (name === "usb") renderSticks();
+  if (name === "app") renderApp();
 }
 
 async function chooseFolder(title) {
@@ -889,5 +954,6 @@ $("extract").onclick = async () => {
 };
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 
+useApp();
 show("home");
 refresh();

@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl" data-state="busy">
 <head>
   <meta charset="utf-8">
-  <title>wimback</title>
+  <title>AWBack</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -10,8 +10,9 @@
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5ZM3 12.5l9 5 9-5M3 17l9 5 9-5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-usb" viewBox="0 0 24 24"><path d="M7 10h10v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2ZM9 10V3h6v7M11 6h.01M13 6h.01"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
     <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-    <symbol id="i-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="i-max" viewBox="0 0 24 24"><rect x="4" y="8" width="12" height="12" rx="2.5"/><path d="M8.5 4.5h8a3 3 0 0 1 3 3v8"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-dir" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v6h6"/></symbol>
@@ -20,10 +21,11 @@
   </svg>
 
   <aside class="glass">
-    <div class="brand" data-tauri-drag-region><svg><use href="#i-layers"/></svg><span dir="ltr">wimback</span></div>
+    <div class="brand" data-tauri-drag-region><svg><use href="#i-layers"/></svg><span dir="ltr">AWBack</span></div>
     <ul id="plans" aria-label="پشتیبان‌ها"></ul>
     <button id="new-plan" class="side"><svg><use href="#i-plus"/></svg>پشتیبان تازه</button>
     <button data-page="usb" class="side"><svg><use href="#i-usb"/></svg>فلش نجات</button>
+    <button data-page="app" class="side"><svg><use href="#i-tune"/></svg>تنظیمات برنامه</button>
     <div id="disk" hidden>
       <p><span>دیسک پشتیبان</span><bdi dir="ltr"></bdi></p>
       <strong></strong>
@@ -38,12 +40,12 @@
         <button data-page="home">خانه</button>
         <button data-page="browse">فایل‌ها</button>
         <button data-page="report">گزارش</button>
-        <button data-page="settings">تنظیمات</button>
+        <button data-page="settings">تنظیمات پشتیبان</button>
       </nav>
       <div class="window">
-        <button data-window="minimize" aria-label="کوچک کردن"><svg><use href="#i-min"/></svg></button>
-        <button data-window="toggleMaximize" aria-label="بزرگ کردن"><svg><use href="#i-max"/></svg></button>
         <button data-window="close" class="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button>
+        <button data-window="toggleMaximize" aria-label="بزرگ کردن"><svg><use href="#i-max"/></svg></button>
+        <button data-window="minimize" aria-label="کوچک کردن"><svg><use href="#i-min"/></svg></button>
       </div>
     </header>
 
@@ -196,11 +198,37 @@
             <button id="make-usb" class="main" disabled>پاک کن و فلش را بساز</button>
           </div>
         </div>
+        <div id="iso">
+          <h2>فایل ISO به جای فلش</h2>
+          <p class="hint">همان محیط نجات در یک فایل، برای ماشین مجازی یا فلشی که با Ventoy یا Rufus می‌سازید. چیزی پاک نمی‌شود.</p>
+          <button id="make-iso" class="button">ساخت فایل ISO…</button>
+        </div>
         <ol class="steps">
           <li>دیسک پشتیبان و فلش را وصل کنید و رایانه را از فلش روشن کنید.</li>
           <li>نسخه پشتیبان و جای بازیابی را انتخاب کنید: یک درایو، یا کل دیسک نو.</li>
           <li>عبارتی را که می‌خواهد تایپ کنید. تا پیش از آن چیزی عوض نمی‌شود.</li>
         </ol>
+      </div>
+    </section>
+
+    <section id="app" class="page" hidden>
+      <h1>تنظیمات برنامه</h1>
+      <div class="scroll">
+        <fieldset class="set">
+          <legend>باز و بسته شدن</legend>
+          <label class="check"><input type="checkbox" id="app-logon">با ورود به ویندوز، برنامه کنار ساعت باز شود</label>
+          <p class="hint">پشتیبان‌های زمان‌بندی‌شده به این نیاز ندارند؛ خود ویندوز آن‌ها را اجرا می‌کند، حتی وقتی برنامه بسته است.</p>
+          <label class="check"><input type="checkbox" id="app-stay">با بستن پنجره، برنامه کنار ساعت بماند</label>
+        </fieldset>
+        <fieldset class="set">
+          <legend>ظاهر</legend>
+          <div id="app-theme" class="choices"></div>
+          <label class="line">اندازه نوشته‌ها <select id="app-zoom" class="field"></select></label>
+        </fieldset>
+        <fieldset class="set">
+          <legend>هشدار</legend>
+          <label class="line">اگر پشتیبان بیش از <select id="app-late" class="field"></select> قدیمی شد، رنگ برنامه کهربایی شود</label>
+        </fieldset>
       </div>
     </section>
   </main>
