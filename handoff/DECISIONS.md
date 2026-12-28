@@ -113,3 +113,25 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - why: the user asked for an easy boot screen. WinPE has GDI and Uniscribe but no Direct2D or WebView2; shapes are computed in canvas.rs, no new dependency
 - rejected: WinPE-HTA (IE engine, 35 MB), egui/Slint (GPU or many dependencies)
 - tags: gui, winpe, restore
+
+### D-021 · 2026-12-28 · Drives can have a name too; the id is the name, or the letter without one
+- decision: --name works with --source; in the window a plan has id and source, and id == source means no name of its own. Files, tasks and logs made before stay valid
+- why: the user asked for it; it also allows several backups of one drive and makes rename and copy the same for drives and folders
+- tags: gui, schedule
+
+### D-022 · 2026-12-28 · move and discard as commands of the program
+- move takes --from plus the options of backup and schedule for what it will be. On the same drive it renames, else it copies, verifies, makes the new task and only then deletes the old file; a failure puts everything back
+- discard deletes the file (asks for DELETE) and then the task; the window asks twice. Removing a backup from the list still keeps the file
+- the log of ProgramData gets the new name, the one next to the image does not
+- tags: gui, schedule, acronis
+
+### D-023 · 2026-12-28 · Automatic exclusions only for new backups
+- a new drive backup starts with temp files, browser caches and *.tib(x); a new folder backup only with *.tmp, ~$*, Thumbs.db. Existing backups are never changed; node_modules stays a suggestion
+- rejected: leaving out all hidden or system files (a restored Windows may not start), paths with several folders (D-008)
+- tags: exclude, gui, acronis
+
+### D-024 · 2026-12-28 · Retry and shutdown only in scheduled runs; shutdown only when nobody is there
+- the window passes --retry and --shutdown only to schedule/move, so a manual run fails at once in front of the user
+- --shutdown does nothing if there was input in the last 10 minutes: shutdown /t forces programs to close, and a missed run is made up just when somebody starts to work
+- --compression counts only for a new file, because wimlib append has no such option; tasks run below normal priority anyway, --low-priority is for manual runs
+- tags: schedule, acronis

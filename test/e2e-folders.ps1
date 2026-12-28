@@ -59,6 +59,13 @@ try {
 
     $bak = "$Work\bak"; $wim = "$bak\$env:COMPUTERNAME-WbTest.wim"
     $plan = "--to=$bak", '--name=WbTest', "--folder=${s}:\a\$fa x", "--folder=${s}:\b", '--exclude=*.tmp', '--exclude=node_modules'
+    # Its folder appears only after the first try. It runs beside the other tests, because it waits a minute.
+    $late = Start-Process $exe "backup `"--to=$Work\late`" --name=WbLate --folder=${s}:\late --retry=1 --retry-wait=1 --low-priority" -PassThru -NoNewWindow -RedirectStandardOutput "$Work\late.txt"
+    $lateHandle = $late.Handle # without it, the exit code is lost
+    while ((Get-Content "$Work\late.txt" -Raw) -notmatch 'Trying again') { Start-Sleep -Milliseconds 200 }
+    $latePriority = (Get-Process -Id $late.Id).PriorityClass
+    New-Item -ItemType Directory "${s}:\late" | Out-Null; Set-Content "${s}:\late\x.txt" 'x'
+
     $lock = [IO.File]::Open("${s}:\b\locked.db", 'Open', 'ReadWrite', 'None')
     Invoke-Exe (@('backup') + $plan + '--keep=1', '--compact')
     Assert-That 'folder backup with an open file' ($code -eq 0 -and (Test-Path $wim))
@@ -142,6 +149,35 @@ try {
     Assert-That 'drive restore' ($code -eq 0 -and (Test-Path "${s}:\other\no.txt") -and (Test-Path "${s}:\a\$fa x\skip.tmp"))
     Assert-That 'only the named path was left out' ((Test-Path "${s}:\b\Temp") -and -not (Test-Path "${s}:\b\Temp\t.txt"))
 
+    # The same drive under a name of its own, next to the backup that goes by the letter.
+    $named = "$bak\$env:COMPUTERNAME-Wb disk.wim"
+    Invoke-Exe @('backup', "--to=$bak", "--source=$s", '--name=Wb disk', '--compression=none')
+    $info = & (Join-Path (Split-Path $exe) 'wimlib\wimlib-imagex.exe') info $named
+    Assert-That 'a drive with a name, not compressed' ($code -eq 0 -and "$info" -match 'Compression:\s+None' -and "$info" -match "Description:\s+${s}: of ")
+    foreach ($i in 1, 2) { Start-Sleep 1; Invoke-Exe @('backup', "--to=$bak", "--source=$s", '--name=Wb disk', '--no-verify') }
+    $newest = (& $exe list $named | Select-Object -Last 1) -replace '^\s*3\s+(\S+ \S+).*', '$1'
+    Invoke-Exe @('delete', $named, '--index=1', '--index=2')
+    Invoke-Exe @('list', $named); Assert-That 'two backups removed at once, the newest is left' (($out -split "`n").Count -eq 1 -and $out -match [regex]::Escape($newest))
+
+    # Another name on the same drive, with the schedule and the log; then another drive.
+    $time = '--time=03:00'; $task2 = 'AWBack Wb new'; $wim2 = "$bak\$env:COMPUTERNAME-Wb new.wim"
+    Invoke-Exe @('schedule', "--to=$bak", "--source=$s", '--name=Wb disk', $time)
+    Invoke-Exe @('move', "--from=$named", "--to=$bak", "--source=$s", '--name=Wb new', $time, '--retry=2')
+    Assert-That 'renamed file and schedule' ($code -eq 0 -and (Test-Path $wim2) -and -not (Test-Path $named) -and (Get-ScheduledTask $task2).Actions.Arguments -match '"--name=Wb new".* --retry=2 ' -and -not (Get-ScheduledTask 'AWBack Wb disk' -ErrorAction SilentlyContinue))
+    $lines = Get-Content $pcLog -Encoding utf8
+    Assert-That 'renamed in the log' (@($lines -match ' Wb new: OK').Count -eq 3 -and -not ($lines -match ' Wb disk: '))
+    Invoke-Exe @('move', "--from=$wim2", "--to=$bak", '--name=WbTest', "--folder=${s}:\b")
+    Assert-That 'refuses a name that is taken' ($code -ne 0 -and (Test-Path $wim2) -and $out -match 'already exists')
+    $hash = (Get-FileHash $wim2).Hash; $moved = "${s}:\moved\$env:COMPUTERNAME-WbMoved.wim"
+    Invoke-Exe @('move', "--from=$wim2", "--to=${s}:\moved", '--name=WbMoved', "--folder=${s}:\b", $time)
+    Assert-That 'moved to another drive' ($code -eq 0 -and -not (Test-Path $wim2) -and (Get-FileHash $moved).Hash -eq $hash -and (Get-ScheduledTask 'AWBack WbMoved').Actions.Arguments -match 'moved')
+    Invoke-Exe @('discard', $moved) 'no'
+    Assert-That 'nothing is deleted without the word' ($code -ne 0 -and (Test-Path $moved) -and (Get-ScheduledTask 'AWBack WbMoved'))
+    Invoke-Exe @('discard', $moved) 'DELETE'
+    Assert-That 'file and schedule deleted' ($code -eq 0 -and -not (Test-Path $moved) -and -not (Get-ScheduledTask 'AWBack WbMoved' -ErrorAction SilentlyContinue))
+    $late.WaitForExit()
+    Assert-That "the second try succeeded, with low priority ($latePriority)" ($late.ExitCode -eq 0 -and $latePriority -eq 'BelowNormal' -and (Test-Path "$Work\late\$env:COMPUTERNAME-WbLate.wim"))
+
     while (((Get-Date) - $attached).TotalSeconds -lt 45) { Start-Sleep 1 }
     $info = Get-ScheduledTaskInfo $task
     Assert-That "the connected disk started the task ($($info.LastTaskResult))" ($info.LastRunTime -gt $attached.AddSeconds(-1) -and $info.LastTaskResult -eq 0)
@@ -152,12 +188,13 @@ try {
     Assert-That 'no temporary files left' (-not (Get-ChildItem $env:TEMP -Filter 'AWBack-*.txt') -and -not (Get-ChildItem $env:TEMP -Filter 'AWBack-*.xml'))
 } catch { $script:failed++; Write-Log "ERROR $_ $($_.ScriptStackTrace)" }
 finally {
+    Get-ScheduledTask 'AWBack Wb*' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
     foreach ($file in $vhd, $vhd2) {
         Dismount-DiskImage $file -ErrorAction SilentlyContinue | Out-Null
         Remove-Item $file -ErrorAction SilentlyContinue
     }
     if ($s -and (Test-Path $pcLog)) {
-        $lines = @(Get-Content $pcLog -Encoding utf8 | Where-Object { $_ -notmatch "^\S+ \S+ (WbTest|$s): " })
+        $lines = @(Get-Content $pcLog -Encoding utf8 | Where-Object { $_ -notmatch "^\S+ \S+ (Wb[\w ]+|$s): " })
         [IO.File]::WriteAllLines($pcLog, $lines)
     }
     Write-Log "DONE failed=$failed"

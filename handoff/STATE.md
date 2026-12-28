@@ -2,10 +2,11 @@
 Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
-The recovery disk has a Persian window now (`AWBack rescue`, D-020): backup, target, confirmation, restore, with the arrow keys or the mouse.
-Built in `dist`, committed on `main`, not pushed. Tried in VMware from an ISO made by hand (N-010), not yet from a USB disk made by `AWBack usb`.
+Features after Acronis (menu of each backup, list of exclusions with + and -, source and target cards, retry, shutdown, priority, compression,
+rename, move, delete) are done, built in `dist` and tested (D-021 to D-024). Committed on `main`, not pushed.
 
 ## Done recently (2026-12-28)
+- `e2e-folders.ps1` 41/41 (names for drives, move, discard, retry), window test over CDP 27/27 with made-up backups.
 - Recovery window tried in WinPE: one partition, whole disk, stopping during the check, console and restart buttons. `restore` in text is still there.
 - `AWBack iso FILE` and a button on the rescue page (D-017). Its boot was tried in VMware up to the restore question, also with Secure Boot (I-004).
 - Page "تنظیمات برنامه": start at sign-in (task `AWBack`), stay next to the clock, theme, text size, days until amber (D-018).
@@ -24,9 +25,11 @@ Built in `dist`, committed on `main`, not pushed. Tried in VMware from an ISO ma
 ## Left out on purpose
 Splitting (NTFS/exFAT only), incremental chains, nonstop, mobile, cloud. Second copy: a second folder plan.
 Not there yet, on request: runs while nobody is signed in, delay of missed runs, all hidden or system files left out, paths left out with
-several folders, turning the PC off after a scheduled run, e-mail.
+several folders, e-mail.
 
 ## Untested / needs the user
+- `--shutdown` really turning the PC off, and moving a file of hundreds of GB. Rename, move and delete from the window were tried up to the
+  administrator check; the commands behind them ran in the e2e test.
 - Recovery window: a damaged backup (must end on the failure page with nothing erased); opening a BitLocker drive with the key or the password (the page was only looked at), the mouse in WinPE, a 4K screen.
 - WinPE of the installed ADK stopped once with a blue screen in the VM before AWBack started (N-010).
 - The start at sign-in: the task was made and removed in a test, but no real sign-in. The logon and lock triggers of backups likewise.
@@ -45,6 +48,6 @@ several folders, turning the PC off after a scheduled run, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 5cd7eaa 2026-12-28 Rename to AWBack; add a rescue ISO, program settings and a message wi… · 15 uncommitted
-**Last log entry:** 2026-12-28 11:22 · main@5cd7eaa · Persian window on the recovery disk
+**Git:** main · 6d860c7 2026-12-28 Add a Persian window to the recovery disk · 11 uncommitted
+**Last log entry:** 2026-12-28 11:46 · main@6d860c7 · Acronis-like menu, exclusions with + and -, cards, retry, shutdown, rename, move, delete
 <!-- auto:end -->

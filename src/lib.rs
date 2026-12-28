@@ -35,7 +35,7 @@ enum Cmd {
         #[command(flatten)]
         when: When,
     },
-    /// Remove the schedule of a drive or of a backup of folders (administrator)
+    /// Remove the schedule of a backup (administrator)
     Unschedule {
         #[arg(long, default_value = "C", value_parser = parse_letter, conflicts_with = "name")]
         source: char,
@@ -59,13 +59,25 @@ enum Cmd {
         #[arg(required = true)]
         paths: Vec<String>,
     },
-    /// Remove one backup from an image file; `compact` then frees its space
+    /// Remove backups from an image file; `compact` then frees their space
     Delete {
         image: PathBuf,
-        /// Backup number from `list`
-        #[arg(long)]
-        index: u32,
+        /// Backup number from `list`; repeatable
+        #[arg(long, required = true)]
+        index: Vec<u32>,
     },
+    /// Move the image file of a backup to another folder or give it another name, with its schedule and log (administrator)
+    Move {
+        /// The image file as it is now; the options of `backup` and `schedule` say what it will be
+        #[arg(long)]
+        from: PathBuf,
+        #[command(flatten)]
+        backup: BackupArgs,
+        #[command(flatten)]
+        when: When,
+    },
+    /// DELETE an image file with all its backups, and its schedule (administrator)
+    Discard { image: PathBuf },
     /// Rewrite an image file to free the space of removed backups
     Compact { image: PathBuf },
     /// Show disks, partitions and drive letters
@@ -98,8 +110,8 @@ pub struct BackupArgs {
     /// Back up this folder instead of a whole drive; repeat it for more folders
     #[arg(long, requires = "name")]
     folder: Vec<PathBuf>,
-    /// Name for a backup of folders
-    #[arg(long, requires = "folder", value_parser = parse_name)]
+    /// Name for the backup; a drive without one goes by its letter
+    #[arg(long, value_parser = parse_name)]
     name: Option<String>,
     /// Leave out files and folders: a name such as *.tmp, or a path such as C:\Users\*\Downloads; repeatable
     #[arg(long)]
@@ -119,6 +131,21 @@ pub struct BackupArgs {
     /// Remove the oldest backups while the image file is larger than so many MB; the newest one always stays
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     max_size: Option<u32>,
+    /// How hard to compress; counts only when the image file is made
+    #[arg(long, value_enum, default_value_t = Compression::Normal)]
+    compression: Compression,
+    /// Leave the processor to other programs; scheduled runs always do
+    #[arg(long)]
+    low_priority: bool,
+    /// Try again so many times if the backup fails
+    #[arg(long, default_value_t = 0)]
+    retry: u32,
+    /// Minutes between two tries
+    #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u32).range(1..))]
+    retry_wait: u32,
+    /// Turn the computer off afterwards, unless somebody used it in the last ten minutes
+    #[arg(long)]
+    shutdown: bool,
     /// Do not check the image file after the backup
     #[arg(long)]
     no_verify: bool,
@@ -137,7 +164,7 @@ pub struct BackupArgs {
 }
 
 impl BackupArgs {
-    /// Names the image file and the task: the drive letter, or the name of a backup of folders.
+    /// Names the image file and the task.
     fn id(&self) -> String {
         self.name.clone().unwrap_or(self.source.to_string())
     }
@@ -146,7 +173,7 @@ impl BackupArgs {
 #[derive(Args)]
 pub struct When {
     /// Start time, HH:MM; repeat it for more runs a day
-    #[arg(long, required_unless_present = "on", value_parser = parse_time)]
+    #[arg(long, value_parser = parse_time)]
     time: Vec<String>,
     /// Run on an event instead of at a time, at most once a day; repeatable
     #[arg(long, conflicts_with_all = ["time", "every", "day", "date", "wake"])]
@@ -192,6 +219,14 @@ pub enum Day {
     Thu,
     Fri,
     Sat,
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+pub enum Compression {
+    None,
+    Fast,
+    Normal,
+    High,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -296,7 +331,7 @@ fn list(image: &Path) -> Result<()> {
 
 pub fn run() -> Result<()> {
     let command = Cli::parse().command;
-    if matches!(command, Cmd::Backup(_) | Cmd::Schedule { .. } | Cmd::Unschedule { .. } | Cmd::Restore(_) | Cmd::Usb { .. } | Cmd::Iso { .. }) {
+    if matches!(command, Cmd::Backup(_) | Cmd::Schedule { .. } | Cmd::Unschedule { .. } | Cmd::Move { .. } | Cmd::Discard { .. } | Cmd::Restore(_) | Cmd::Usb { .. } | Cmd::Iso { .. }) {
         need_admin()?;
     }
     // Backups take hours; the computer must not go to sleep meanwhile. Ends with the program.
@@ -308,7 +343,14 @@ pub fn run() -> Result<()> {
         Cmd::List { image } => list(&image),
         Cmd::Verify { image } => wim::verify(&image),
         Cmd::Extract { image, index, to, paths } => wim::extract(&image, index, &to, &paths),
-        Cmd::Delete { image, index } => wim::delete(&image, index),
+        Cmd::Delete { image, mut index } => {
+            // From the last one, because the numbers after a removed backup change.
+            index.sort();
+            index.dedup();
+            index.iter().rev().try_for_each(|&index| wim::delete(&image, index))
+        }
+        Cmd::Move { from, backup, when } => backup::move_image(&from, &backup, &when),
+        Cmd::Discard { image } => backup::discard(&image),
         Cmd::Compact { image } => wim::compact(&image),
         Cmd::Disks => {
             print_disks();

@@ -142,7 +142,13 @@ fn files(app: State<App>, image: PathBuf, index: u32, folder: &str, search: &str
 
 #[tauri::command]
 fn show_folder(path: PathBuf) -> Answer<()> {
-    Command::new("explorer").arg(path).spawn().map(drop).map_err(text)
+    let mut explorer = Command::new("explorer");
+    if path.is_file() {
+        explorer.raw_arg(format!("/select,\"{}\"", path.display()));
+    } else {
+        explorer.arg(path);
+    }
+    explorer.spawn().map(drop).map_err(text)
 }
 
 /// Turns the computer off in a minute, or calls that off.
@@ -192,8 +198,10 @@ fn close_message(window: tauri::WebviewWindow, open: bool) {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Plan {
-    /// Drive letter, or the name of a backup of folders.
+    /// The name, or the letter of a drive without one.
     id: String,
+    /// Drive letter; empty for a backup of folders.
+    source: String,
     folders: Vec<PathBuf>,
     to: PathBuf,
     exclude: Vec<String>,
@@ -206,8 +214,17 @@ struct Plan {
     #[serde(default)]
     max_gb: Option<u32>,
     verify: bool,
+    compression: String,
+    low_priority: bool,
+    /// Tries after a scheduled run failed, and the minutes between them.
+    retry: u32,
+    retry_wait: u32,
+    /// Turns the computer off after a scheduled run.
+    shutdown: bool,
     before: String,
     after: String,
+    /// Empty without a schedule.
+    repeat: String,
     /// Events that start a backup, instead of the times.
     on: Vec<String>,
     times: Vec<String>,
@@ -219,7 +236,7 @@ struct Plan {
 
 impl Plan {
     fn id_arg(&self) -> String {
-        format!("--{}={}", if self.folders.is_empty() { "source" } else { "name" }, self.id)
+        format!("--{}={}", if self.id == self.source { "source" } else { "name" }, self.id)
     }
 
     fn args(&self, command: &str) -> Vec<OsString> {
@@ -229,20 +246,33 @@ impl Plan {
             arg
         };
         let mut list = vec![command.into(), self.id_arg().into(), path("--to=", &self.to)];
+        if !self.source.is_empty() && self.source != self.id {
+            list.push(format!("--source={}", self.source).into());
+        }
         list.extend(self.folders.iter().map(|folder| path("--folder=", folder)));
         list.extend(self.exclude.iter().map(|pattern| format!("--exclude={pattern}").into()));
         list.push(format!("--{}={}", if self.keep_days { "keep-days" } else { "keep" }, self.keep).into());
         list.extend(self.keep_first.then(|| "--keep-first".into()));
         list.extend(self.compact.then(|| "--compact".into()));
         list.extend(self.max_gb.map(|gb| format!("--max-size={}", gb * 1024).into()));
+        list.push(format!("--compression={}", self.compression).into());
+        list.extend(self.low_priority.then(|| "--low-priority".into()));
         list.extend((!self.verify).then(|| "--no-verify".into()));
         list.extend((!self.before.is_empty()).then(|| format!("--before={}", self.before).into()));
         list.extend((!self.after.is_empty()).then(|| format!("--after={}", self.after).into()));
         list
     }
 
-    fn schedule_args(&self) -> Vec<OsString> {
-        let mut list = self.args("schedule");
+    /// With the options that are only for runs without anybody at the window.
+    fn schedule_args(&self, command: &str) -> Vec<OsString> {
+        let mut list = self.args(command);
+        if self.retry > 0 {
+            list.extend([format!("--retry={}", self.retry).into(), format!("--retry-wait={}", self.retry_wait).into()]);
+        }
+        list.extend(self.shutdown.then(|| "--shutdown".into()));
+        if self.repeat.is_empty() {
+            return list;
+        }
         if !self.on.is_empty() {
             list.extend(self.on.iter().map(|event| format!("--on={event}").into()));
             return list;
@@ -262,7 +292,10 @@ enum Job {
     Backup { plan: Plan },
     Verify { image: PathBuf },
     Compact { image: PathBuf },
-    Delete { image: PathBuf, index: u32 },
+    Delete { image: PathBuf, indexes: Vec<u32> },
+    /// `image` becomes the image file of `plan`, whose place or name is new.
+    Move { image: PathBuf, plan: Plan },
+    Discard { image: PathBuf },
     Extract { image: PathBuf, index: u32, to: PathBuf, paths: Vec<String> },
     Schedule { plan: Plan },
     Unschedule { plan: Plan },
@@ -282,13 +315,26 @@ impl Job {
             Job::Backup { plan } => plan.args("backup"),
             Job::Verify { image } => args(&[&"verify", image]),
             Job::Compact { image } => args(&[&"compact", image]),
-            Job::Delete { image, index } => args(&[&"delete", image, &"--index", &index.to_string()]),
+            Job::Delete { image, indexes } => {
+                let mut list = args(&[&"delete", image]);
+                list.extend(indexes.iter().map(|index| format!("--index={index}").into()));
+                list
+            }
+            Job::Move { image, plan } => {
+                let mut list = plan.schedule_args("move");
+                list.extend(args(&[&"--from", image]));
+                list
+            }
+            Job::Discard { image } => {
+                answer = "DELETE\n".into();
+                args(&[&"discard", image])
+            }
             Job::Extract { image, index, to, paths } => {
                 let mut list = args(&[&"extract", image, &"--index", &index.to_string(), &"--to", to, &"--"]);
                 list.extend(paths.iter().map(OsString::from));
                 list
             }
-            Job::Schedule { plan } => plan.schedule_args(),
+            Job::Schedule { plan } => plan.schedule_args("schedule"),
             Job::Unschedule { plan } => args(&[&"unschedule", &plan.id_arg()]),
             Job::Usb { disk, model, size } => {
                 let now = disk::find_disk(*disk).map_err(text)?;
@@ -331,11 +377,11 @@ fn start(handle: AppHandle, app: State<App>, job: Job) -> Answer<()> {
     std::thread::spawn(move || {
         let error = follow(&handle, output);
         let ok = child.wait().is_ok_and(|status| status.success());
-        if let Job::Backup { plan } = &job
+        if let Job::Backup { plan } | Job::Move { plan, .. } = &job
             && !ok
             && let Ok(image) = backup::image_path(&plan.to, &plan.id)
         {
-            // What is left of a first backup that did not finish.
+            // What is left of a first backup or a move that did not finish.
             let _ = fs::remove_file(image.with_extension("wim.partial"));
         }
         *handle.state::<App>().job.lock().unwrap() = None;

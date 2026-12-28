@@ -8,19 +8,22 @@ const EVENTS = [["connect", "وصل شدن دیسک"], ["logon", "ورود به 
 const ERASE_WORD = "پاک شود";
 
 const DRIVE_PLAN = {
-  drive: true, id: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, keepFirst: false, maxGb: null, compact: false, verify: true,
+  drive: true, id: "C", source: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, keepFirst: false, maxGb: null, compact: false, verify: true,
   repeat: "", times: ["20:00"], every: null, days: [], date: null, wake: true, on: [], before: "", after: "", last: "",
+  compression: "normal", lowPriority: false, retry: 0, retryWait: 5, shutdown: false,
+  quiet: "", // kind of the warning that was closed
 };
-const FOLDER_PLAN = { ...DRIVE_PLAN, drive: false, id: "", keep: 7, keepDays: true, compact: true };
+const FOLDER_PLAN = { ...DRIVE_PLAN, drive: false, id: "", source: "", keep: 7, keepDays: true, compact: true };
 
 // Kept between runs. `last` is the time of the newest backup, to be shown while its disk is not connected.
-const plans = JSON.parse(localStorage.plans ?? "null")?.map((p) => ({ ...DRIVE_PLAN, ...p })) ?? [firstPlan()];
+const plans = JSON.parse(localStorage.plans ?? "null")?.map((p) => ({ ...DRIVE_PLAN, source: p.drive === false ? "" : p.id, ...p })) ?? [firstPlan()];
 let plan = plans.find((p) => p.id === localStorage.plan) ?? plans[0];
 
 /** Version 0.1.0 had one backup, of a drive. */
 function firstPlan() {
   const { source = "C", to = "", keep = 3, last = "" } = JSON.parse(localStorage.settings ?? "{}");
-  return { ...DRIVE_PLAN, id: source, to, keep, last };
+  const first = { ...DRIVE_PLAN, id: source, source, to, keep, last };
+  return to ? first : { ...first, exclude: automatic(first) };
 }
 
 // Settings of the program itself. Whether it opens at sign-in is kept by Windows, as a task.
@@ -55,16 +58,19 @@ function usePlan(next) {
   folder = "\\";
   choose(null);
   draft = null;
+  marked = null;
   state = states.get(plan.id) ?? null;
 }
 
-const planName = (p) => (p.drive ? `${p.id}:` : p.id);
+/** A drive without a name of its own goes by its letter. */
+const planName = (p) => (p.id === p.source ? `${p.id}:` : p.id);
 
 let drives = { volumes: [], disks: [], system: "C" };
 const states = new Map(); // by the id of a plan: answer of `backups`, or null if there is no destination yet
 let state = null; // the one of `plan`
 let job = null; // { kind, request, after, title, phase, text, percent, done, since, samples }
 let page = "home";
+let marked = null; // names of the versions to delete, while they are being chosen
 
 /* ---------- text ---------- */
 
@@ -105,7 +111,7 @@ const ago = (days) => (days <= 0 ? "امروز" : days === 1 ? "دیروز" : `$
 const ERRORS = [
   [/run this command as administrator/, "برنامه باید با دسترسی Administrator باز شود."],
   [/Windows PE add-on/, "اول «Windows PE add-on for the Windows ADK» را از سایت مایکروسافت نصب کنید."],
-  [/already exists; choose another/, "فایلی با همین نام در آن پوشه هست. پوشه دیگری انتخاب کنید؛ چیزی رونویسی نشد."],
+  [/already exists; choose another folder/, "فایلی با همین نام در آن پوشه هست. پوشه دیگری انتخاب کنید؛ چیزی رونویسی نشد."],
   [/chosen from two folders/, "دو مورد هم‌نام از دو پوشه انتخاب شده است. هر کدام را جدا به پوشه خودش برگردانید."],
   [/drive \w: was not found/, "دیسک پشتیبان یا درایو پوشه‌ها وصل نیست."],
   [/in a folder being backed up/, "پوشه مقصد داخل یکی از همان پوشه‌هاست. جای دیگری انتخاب کنید."],
@@ -116,6 +122,9 @@ const ERRORS = [
   [/is FAT32/, "قالب دیسک مقصد FAT32 است و فایل بزرگ نمی‌پذیرد. دیسکی با قالب NTFS یا exFAT لازم است."],
   [/not an NTFS drive/, "فقط درایوهای NTFS پشتیبان‌گیری می‌شوند."],
   [/disks have changed/, "دیسک‌ها عوض شده‌اند. فلش را دوباره انتخاب کنید."],
+  [/already exists; choose another name/, "پشتیبان دیگری با همین نام در آن پوشه هست."],
+  [/is not connected/, "دیسک پشتیبان وصل نیست."],
+  [/cannot move|being used by another process/, "برنامه دیگری مشغول فایل پشتیبان است؛ شاید پشتیبان‌گیری در جریان باشد."],
   [/No space|not enough space|disk full/i, "دیسک مقصد جای خالی ندارد."],
 ];
 
@@ -150,6 +159,49 @@ function icon(name) {
 }
 
 const quiet = (text, onclick) => element("button", { className: "quiet", textContent: text, onclick, disabled: !!job });
+
+/** Opens a menu below a button, or at the mouse. An entry is [text, action, disabled], or null for a line. */
+function openMenu({ right, bottom }, entries) {
+  const menu = $("menu");
+  menu.replaceChildren(...entries.map((entry) => entry
+    ? element("button", { textContent: entry[0], disabled: !!entry[2], onclick: () => {
+      menu.hidePopover();
+      entry[1]();
+    } })
+    : element("hr")));
+  menu.showPopover();
+  menu.style.left = `${Math.max(8, Math.min(right, innerWidth - 8) - menu.offsetWidth)}px`;
+  menu.style.top = `${Math.max(8, Math.min(bottom + 4, innerHeight - menu.offsetHeight - 8))}px`;
+}
+$("menu").onkeydown = (event) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  const entries = [...$("menu").querySelectorAll("button:enabled")];
+  entries.at((entries.indexOf(document.activeElement) + step) % entries.length).focus();
+};
+
+/** Asks in a dialog; `check` is the text of a check box. Answers { value, checked }, or null if it was cancelled. */
+function ask({ title, text = "", ok, value = null, placeholder = "", dir = "auto", check = "", danger = false }) {
+  const box = $("ask");
+  const [field, tick] = box.querySelectorAll("input");
+  box.querySelector("h2").textContent = title;
+  box.querySelector("p").textContent = text;
+  field.hidden = value == null;
+  Object.assign(field, { value: value ?? "", placeholder, dir });
+  tick.checked = false;
+  tick.parentElement.hidden = !check;
+  tick.nextElementSibling.textContent = check;
+  const button = box.querySelector("[value=ok]");
+  button.textContent = ok;
+  button.className = danger ? "button danger" : "main";
+  box.returnValue = "";
+  box.showModal();
+  if (danger) box.querySelector("[value='']").focus(); // so that Enter deletes nothing
+  else field.select();
+  return new Promise((resolve) => {
+    box.onclose = () => resolve(box.returnValue ? { value: field.value.trim(), checked: tick.checked } : null);
+  });
+}
 
 /* ---------- home ---------- */
 
@@ -234,13 +286,50 @@ function renderPlans() {
       spark(states.get(p.id)?.runs ?? []));
     button.dataset.tone = tone;
     if (p === plan) button.setAttribute("aria-current", "true");
-    return element("li", {}, button);
+    const more = element("button", { className: "more", disabled: !!job, ariaLabel: `کارهای ${planName(p)}`,
+      onclick: () => openMenu(more.getBoundingClientRect(), planMenu(p)) }, icon("more"));
+    const row = element("li", { oncontextmenu: ({ clientX, clientY }) => job || openMenu({ right: clientX, bottom: clientY }, planMenu(p)) }, button, more);
+    row.dataset.tone = tone;
+    return row;
   }));
   $("new-plan").disabled = !!job;
 }
 
+/** What a backup can do from the list. */
+function planMenu(p) {
+  const s = states.get(p.id);
+  const away = !s?.connected || s.broken;
+  const empty = away || !s.backups.length;
+  const at = (name, action = () => {}) => () => {
+    if (p !== plan) {
+      usePlan(p);
+      refresh();
+    }
+    render();
+    show(name);
+    action();
+  };
+  return [
+    ["بررسی سلامت", at("home", () => start({ kind: "verify", image: s.image })), empty],
+    ["جست‌وجوی فایل‌ها", at("browse", () => $("search").focus()), empty],
+    ["باز کردن محل فایل", () => invoke("show_folder", { path: s.size ? s.image : p.to }), !s?.connected],
+    null,
+    ["تغییر نام…", () => renamePlan(p), s && away],
+    ["کپی از تنظیمات", () => copyPlan(p)],
+    ["حذف چند نسخه…", at("home", () => {
+      marked = new Set();
+      renderVersions();
+    }), empty],
+    ["انتقال به جای دیگر…", () => movePlan(p), away],
+    null,
+    ["حذف…", () => deletePlan(p)],
+  ];
+}
+
+const volumeAt = (path) => (path[1] === ":" ? drives.volumes.find((v) => v.letter === path[0].toUpperCase()) : null);
+
 function renderDisk() {
-  const volume = plan.to && drives.volumes.find((v) => v.letter === plan.to[0].toUpperCase() && plan.to[1] === ":");
+  const volume = volumeAt(plan.to);
   $("disk").hidden = !volume;
   if (!volume) return;
   const used = volume.size - volume.free;
@@ -252,24 +341,64 @@ function renderDisk() {
   total.textContent = `از ${size(volume.size)}`;
 }
 
-function renderSentence() {
-  const what = plan.drive
-    ? element("span", { textContent: "کل درایو " }, element("bdi", { textContent: planName(plan) }))
-    : element("span", { textContent: `${number.format(plan.folders.length)} پوشه`, title: plan.folders.join("\n") });
-  const sentence = $("sentence");
-  sentence.hidden = !plan.to;
-  sentence.replaceChildren("از ", what, " در ", element("bdi", { textContent: plan.to, title: plan.to, dir: "ltr" }),
-    `، با نگه‌داشتن ${number.format(plan.keep)} ${plan.keepDays ? "روز" : "نسخه"} آخر${plan.maxGb ? ` و سقف ${number.format(plan.maxGb)} گیگابایت` : ""}`);
-  // Windows keeps the schedule itself, so the two can differ.
-  const same = !state || state.broken || state.scheduled === !!plan.repeat;
-  $("timing").hidden = !plan.to;
-  $("timing").textContent = same ? scheduleText(plan) : "زمان‌بندی ویندوز با تنظیمات یکی نیست. تنظیمات را باز کنید و دوباره ذخیره کنید.";
+/** Bytes that a backup reads: known for a drive, and for folders after the first backup. */
+function dataSize() {
+  const volume = plan.drive && drives.volumes.find((v) => v.letter === plan.source);
+  return volume ? volume.size - volume.free : state?.backups?.at(-1)?.bytes;
+}
+
+function renderEnds() {
+  const card = (id, picture, name, dir, details, path = "") => $(id).replaceChildren(icon(picture),
+    element("span", {}, element("strong", { textContent: name, dir }), element("small", { textContent: details }),
+      path ? element("small", { textContent: path, dir: "ltr" }) : ""));
+  const data = dataSize();
+  const bytes = data == null ? "" : `${size(data)} داده`;
+  if (plan.drive) card("end-source", "drive", `درایو \u2066${plan.source}:\u2069`, "rtl", bytes);
+  else card("end-source", "dir", plan.folders.length === 1 ? plan.folders[0].split("\\").at(-1) : `${number.format(plan.folders.length)} پوشه`, "auto", bytes, plan.folders.join("، "));
+  const volume = volumeAt(plan.to);
+  const free = volume ? `${size(volume.free)} خالی از ${size(volume.size)}` : plan.to[1] === ":" ? "دیسک وصل نیست" : "پوشه شبکه";
+  if (plan.to) card("end-target", volume || plan.to[1] === ":" ? "dir" : "net", plan.to.split("\\").filter(Boolean).at(-1), "ltr", free, plan.to);
+  else card("end-target", "dir", "انتخاب مقصد…", "rtl", "پوشه‌ای روی یک دیسک دیگر");
+}
+
+/** What speaks against the destination: [kind, text]. The program refuses only the first two. */
+function warningOf() {
+  const target = volumeAt(plan.to);
+  if (!target) return null;
+  if (plan.drive && target.letter === plan.source) return ["same", "مقصد روی همان درایوی است که پشتیبانش گرفته می‌شود. پوشه‌ای روی دیسک دیگری انتخاب کنید."];
+  if (target.fs === "FAT32") return ["fat", "قالب دیسک مقصد FAT32 است و فایل بزرگ نمی‌پذیرد. دیسکی با قالب NTFS یا exFAT لازم است."];
+  const last = state?.runs?.map(numbersOf).findLast(Boolean);
+  const needed = state?.backups?.length ? last?.added : dataSize();
+  if (needed > target.free) return ["space", `شاید در مقصد جا نشود: حدود ${size(needed)} داده و ${size(target.free)} جای خالی.`];
+  const sources = plan.drive ? [plan.source] : plan.folders.map((path) => path[0].toUpperCase());
+  const same = target.disk != null && drives.volumes.some((v) => sources.includes(v.letter) && v.disk === target.disk);
+  return same ? ["disk", "مقصد روی همان دیسک است. اگر دیسک خراب شود، اصل و پشتیبان با هم از دست می‌روند."] : null;
+}
+
+function renderWarning() {
+  const [kind, text] = warningOf() ?? [];
+  const refused = ["same", "fat"].includes(kind);
+  $("warning").hidden = !kind || (kind === plan.quiet && !refused);
+  $("warning").querySelector("p").textContent = text;
+  $("warning").lastElementChild.hidden = refused;
+  $("warning").lastElementChild.onclick = () => {
+    plan.quiet = kind;
+    savePlans();
+    renderWarning();
+  };
+  return refused;
 }
 
 function render() {
   renderPlans();
   renderDisk();
-  renderSentence();
+  renderEnds();
+  // Windows keeps the schedule itself, so the two can differ.
+  const same = !state || state.broken || state.scheduled === !!plan.repeat;
+  $("timing").hidden = !plan.to;
+  $("timing").textContent = same
+    ? `${scheduleText(plan)}؛ ${number.format(plan.keep)} ${plan.keepDays ? "روز" : "نسخه"} آخر می‌ماند${plan.maxGb ? `، تا سقف ${number.format(plan.maxGb)} گیگابایت` : ""}`
+    : "زمان‌بندی ویندوز با تنظیمات یکی نیست. تنظیمات را باز کنید و دوباره ذخیره کنید.";
   const [tone, headline, detail, short] = status(plan, state);
   root.dataset.state = job ? "busy" : tone;
   $("headline").textContent = headline;
@@ -281,7 +410,8 @@ function render() {
 
   const usable = state?.connected && state.backups.length > 0;
   $("backup").textContent = plan.to ? "پشتیبان بگیر" : "راه‌اندازی پشتیبان";
-  $("backup").disabled = !!plan.to && !state?.connected;
+  const refused = renderWarning();
+  $("backup").disabled = !!plan.to && (!state?.connected || refused);
   $("verify").hidden = $("versions-title").hidden = !usable;
   renderFacts(usable);
   renderHistory();
@@ -291,7 +421,7 @@ function render() {
   $("busy").hidden = !job;
   // Stopping these half-way leaves an unusable USB disk or a large temporary file.
   $("shutdown").parentElement.hidden = job?.kind !== "backup";
-  $("cancel").hidden = !["backup", "verify", "extract"].includes(job?.kind);
+  $("cancel").hidden = !["backup", "verify", "extract", "move"].includes(job?.kind);
   renderProgress();
 }
 
@@ -339,13 +469,45 @@ function renderVersions() {
       quiet("دیدن فایل‌ها", () => openVersion(backup.index)),
       quiet("حذف", () => actions.replaceChildren(
         element("span", { textContent: "برای همیشه حذف شود؟" }),
-        quiet("حذف شود", () => start({ kind: "delete", image: state.image, index: backup.index })),
+        quiet("حذف شود", () => start({ kind: "delete", image: state.image, indexes: [backup.index] })),
         quiet("نه", showActions))));
-    showActions();
-    return element("li", {}, element("strong", { textContent: `${weekday(date)} ${dayMonth(date)}` }), element("span", { textContent: clock(date) }),
-      element("span", { textContent: size(backup.bytes) }), actions);
+    const day = element("strong", { textContent: `${weekday(date)} ${dayMonth(date)}` });
+    if (marked) {
+      const tick = element("input", { type: "checkbox", checked: marked.has(backup.name), onchange: () => {
+        if (tick.checked) marked.add(backup.name);
+        else marked.delete(backup.name);
+        renderMarked();
+      } });
+      day.replaceChildren(element("label", {}, tick, day.textContent));
+    } else showActions();
+    return element("li", {}, day, element("span", { textContent: clock(date) }), element("span", { textContent: size(backup.bytes) }), actions);
   }));
+  renderMarked();
 }
+
+function renderMarked() {
+  $("marked").hidden = !marked;
+  $("compact").hidden = !!marked;
+  $("marked").firstElementChild.textContent = marked?.size ? `${number.format(marked.size)} نسخه انتخاب شده` : "نسخه‌هایی را که نمی‌خواهید انتخاب کنید";
+  $("delete-marked").disabled = !marked?.size;
+}
+
+$("unmark").onclick = () => {
+  marked = null;
+  renderVersions();
+};
+$("delete-marked").onclick = async () => {
+  const all = marked.size === state.backups.length;
+  const sure = await ask({ title: `${number.format(marked.size)} نسخه حذف شود؟`, ok: "حذف شود", danger: true,
+    text: `این کار برگشت ندارد.${all ? " همه نسخه‌ها انتخاب شده‌اند و هیچ نسخه‌ای نمی‌ماند." : ""}` });
+  if (!sure) return;
+  const names = marked;
+  // A scheduled run may have changed the numbers of the versions meanwhile.
+  await refresh();
+  const indexes = state.backups.filter((backup) => names.has(backup.name)).map((backup) => backup.index);
+  marked = null;
+  if (indexes.length) start({ kind: "delete", image: state.image, indexes });
+};
 
 /* ---------- jobs ---------- */
 
@@ -353,7 +515,10 @@ const JOBS = {
   backup: ["در حال پشتیبان‌گیری", "پشتیبان گرفته و سلامتش بررسی شد.", "پشتیبان گرفته نشد."],
   verify: ["در حال بررسی سلامت", "فایل پشتیبان سالم است.", "بررسی سلامت ناموفق بود."],
   compact: ["در حال آزاد کردن فضا", "فضای نسخه‌های حذف‌شده آزاد شد.", "فضا آزاد نشد."],
-  delete: ["در حال حذف نسخه", "نسخه حذف شد.", "نسخه حذف نشد."],
+  delete: ["در حال حذف نسخه", "حذف شد. جای آن در فایل پشتیبان هنوز آزاد نشده است.", "نسخه حذف نشد."],
+  move: ["در حال انتقال پشتیبان", "پشتیبان به جای تازه رفت.", "پشتیبان منتقل نشد؛ فایل و زمان‌بندی سر جای قبلی است."],
+  rename: ["در حال تغییر نام", "نام پشتیبان عوض شد.", "نام پشتیبان عوض نشد."],
+  discard: ["در حال حذف پشتیبان", "پشتیبان و فایلش حذف شد.", "فایل پشتیبان حذف نشد."],
   extract: ["در حال بازگرداندن فایل‌ها", "فایل‌ها بازگردانده شد.", "فایل‌ها بازگردانده نشد."],
   schedule: ["در حال ذخیره زمان‌بندی", "زمان‌بندی ذخیره شد.", "زمان‌بندی ذخیره نشد."],
   unschedule: ["در حال خاموش کردن زمان‌بندی", "زمان‌بندی خاموش شد.", "زمان‌بندی خاموش نشد."],
@@ -365,6 +530,7 @@ const PHASES = [
   [/^Scanning/, "فهرست کردن فایل‌ها"],
   [/^Archiving/, "ذخیره فایل‌ها"],
   [/^Verifying/, "بررسی سلامت"],
+  [/^Copying file data/, "کپی فایل پشتیبان"],
   [/^Extracting/, "بیرون آوردن فایل‌ها"],
   [/^Copying WinPE/, "کپی فایل‌های راه‌انداز"],
   [/^Adding BitLocker/, "افزودن BitLocker؛ چند دقیقه طول می‌کشد"],
@@ -373,19 +539,19 @@ const PHASES = [
 const UNITS = { bytes: "بایت", KiB: "کیلوبایت", MiB: "مگابایت", GiB: "گیگابایت", TiB: "ترابایت" };
 const bytesIn = (amount, unit) => amount * 1024 ** Object.keys(UNITS).indexOf(unit);
 
-/** `after` runs if the job succeeds. */
-async function start(request, after) {
+/** `after` runs if the job succeeds; `kind` names its texts in JOBS. */
+async function start(request, after, kind = request.kind) {
   if (job) return note("یک کار دیگر هنوز در حال انجام است.");
   $("note").hidden = true;
   $("shutdown").checked = false;
-  job = { kind: request.kind, request, after, title: JOBS[request.kind][0], text: "", phase: "", percent: null, samples: [] };
+  job = { kind, request, after, title: JOBS[kind][0], text: "", phase: "", percent: null, samples: [] };
   render();
   try {
     await invoke("start", { job: request });
   } catch (error) {
     job = null;
     render();
-    failed(JOBS[request.kind][2], error);
+    failed(JOBS[kind][2], error);
   }
 }
 
@@ -435,7 +601,8 @@ function renderProgress() {
   $("progress").style.setProperty("--p", (job.percent ?? 0) / 100);
   if (known) $("left").textContent = remaining();
 
-  const steps = job.kind === "backup" ? PHASES.slice(0, job.request.plan.verify ? 3 : 2).map(([, name]) => name) : [];
+  const steps = job.kind === "backup" ? PHASES.slice(0, job.request.plan.verify ? 3 : 2).map(([, name]) => name)
+    : job.kind === "move" && job.phase ? ["کپی فایل پشتیبان", "بررسی سلامت"] : [];
   const step = steps.indexOf(job.phase);
   $("steps").replaceChildren(...steps.map((name, i) => element("li", { textContent: name, className: i < step ? "done" : i === step ? "active" : "" })));
   renderSpeed();
@@ -477,7 +644,8 @@ listen("job-end", async ({ payload: [ok, output] }) => {
   else if (kind === "extract") {
     choose(null);
     note(JOBS[kind][1], "", ["باز کردن پوشه", () => invoke("show_folder", { path: request.to })]);
-  } else note(JOBS[kind][1]);
+  } else if (kind === "delete") note(JOBS[kind][1], "", ["آزاد کردن فضا", () => start({ kind: "compact", image: request.image })]);
+  else note(JOBS[kind][1]);
   if ($("shutdown").checked && !cancelled) {
     invoke("shutdown", { on: true });
     note(`${JOBS[kind][ok ? 1 : 2]} رایانه یک دقیقه دیگر خاموش می‌شود.`, "", ["خاموش نشود", () => {
@@ -633,22 +801,22 @@ function choices(box, type, pairs, isOn, onchange, redraw = renderSettings) {
 function renderSettings() {
   draft ??= structuredClone(plan);
   const ofFolders = !draft.drive;
-  document.querySelector("#settings h1").textContent = draft.isNew ? "پشتیبان تازه" : `تنظیمات ${ofFolders ? "" : "درایو "}${planName(draft)}`;
+  document.querySelector("#settings h1").textContent = draft.isNew ? "پشتیبان تازه" : `تنظیمات ${draft.id === draft.source ? "درایو " : ""}${planName(draft)}`;
 
   // The image file and the task are named after it, so it stays once it is saved.
   const kind = document.querySelector("#set-kind .choices");
   kind.hidden = !draft.isNew;
-  choices(kind, "radio", [["folders", "چند پوشه"], ["drive", "کل یک درایو"]], (value) => ofFolders === (value === "folders"), (value) => {
-    const { to, exclude, repeat, times, every, days, date, wake, on, before, after } = draft;
-    const base = value === "drive" ? { ...DRIVE_PLAN, id: driveLetters()[0] ?? "C" } : FOLDER_PLAN;
-    draft = { ...structuredClone(base), to, exclude, repeat, times, every, days, date, wake, on, before, after, isNew: true };
-  });
+  choices(kind, "radio", [["folders", "چند پوشه"], ["drive", "کل یک درایو"]], (value) => ofFolders === (value === "folders"), (value) => changeSource(() => {
+    const { drive, source, folders, keep, keepDays, compact } = structuredClone(value === "drive" ? DRIVE_PLAN : FOLDER_PLAN);
+    Object.assign(draft, { drive, source: source && (driveLetters()[0] ?? source), folders, keep, keepDays, compact });
+  }));
   $("set-drive").hidden = ofFolders || !draft.isNew;
-  options($("set-drive").lastElementChild, driveLetters().map((letter) => [letter, `${letter}:`]), draft.id);
+  options($("set-drive").lastElementChild, driveLetters().map((letter) => [letter, `${letter}:`]), draft.source);
   $("set-folders").hidden = !ofFolders;
   $("set-kind").hidden = !ofFolders && !draft.isNew;
   $("set-name").parentElement.hidden = !draft.isNew;
   $("set-name").value = draft.id;
+  $("set-name").placeholder = ofFolders ? "مثلاً MySource" : `اختیاری؛ وگرنه ${draft.source}`;
   $("folders").replaceChildren(...draft.folders.map((path, i) => element("li", {}, icon("dir"), element("bdi", { textContent: path, dir: "ltr" }),
     quiet("برداشتن", () => {
       draft.folders.splice(i, 1);
@@ -695,10 +863,21 @@ function renderSettings() {
   $("set-compact").checked = draft.compact;
   $("set-verify").checked = draft.verify;
 
-  $("set-exclude").value = draft.exclude.join("\n");
-  $("set-exclude").nextElementSibling.textContent = ofFolders
-    ? "هر خط یک نام، مثل \u2066*.tmp\u2069 یا node_modules. اگر فقط یک پوشه دارید، مسیر کامل هم می‌شود نوشت."
-    : "هر خط یک نام مثل \u2066*.tmp\u2069، یا یک مسیر. فایل‌های موقت خود ویندوز (pagefile، hiberfil و سطل بازیافت) هیچ‌وقت ذخیره نمی‌شوند.";
+  options($("set-retry"), [0, 1, 2, 3, 5, 10].map((n) => [n, n ? `${number.format(n)} بار دیگر تلاش کن` : "دوباره تلاش نکن"]), draft.retry);
+  options($("set-retry-wait"), [1, 5, 15, 30, 60].map((n) => [n, `${number.format(n)} دقیقه`]), draft.retryWait);
+  $("set-retry-wait").parentElement.hidden = !draft.retry;
+  $("set-shutdown").checked = draft.shutdown;
+  options($("set-compression"), [["none", "بدون فشرده‌سازی"], ["fast", "کم و سریع"], ["normal", "معمولی"], ["high", "زیاد و خیلی کند"]], draft.compression);
+  $("set-compression").disabled = !draft.isNew && draft.to === plan.to && state?.size > 0;
+  $("set-low").checked = draft.lowPriority;
+
+  $("set-exclude").replaceChildren(...(ofFolders ? [] : ALWAYS_OUT).map((name) => element("option", { textContent: name, disabled: true })),
+    ...draft.exclude.map((pattern) => element("option", { textContent: pattern, value: pattern })));
+  $("exclude-remove").disabled = true;
+  $("suggest").hidden = suggested().every((pattern) => draft.exclude.includes(pattern));
+  document.querySelector("#suggest").parentElement.nextElementSibling.textContent = !ofFolders
+    ? "ردیف‌های کم‌رنگ هیچ‌وقت ذخیره نمی‌شوند."
+    : draft.folders.length > 1 ? "وقتی چند پوشه دارید فقط نام یا الگو می‌شود نوشت، نه مسیر." : "";
   $("set-before").value = draft.before;
   $("set-after").value = draft.after;
   $("remove-plan").hidden = !!draft.isNew;
@@ -707,11 +886,46 @@ function renderSettings() {
 
 const driveLetters = () => drives.volumes.filter((v) => v.fs === "NTFS").map((v) => v.letter);
 
-function suggested() {
-  if (!draft.drive) return ["*.tmp", "~$*", "desktop.ini", "Thumbs.db", "node_modules", "__pycache__"];
-  const local = `${draft.id}:\\Users\\*\\AppData\\Local`;
-  return ["*.tmp", `${local}\\Temp\\*`, `${local}\\Microsoft\\Windows\\INetCache\\*`, `${local}\\Google\\Chrome\\User Data\\*\\Cache`,
-    `${local}\\Microsoft\\Edge\\User Data\\*\\Cache`, `${local}\\Mozilla\\Firefox\\Profiles\\*\\cache2`];
+/** Left out of every drive by the program itself. */
+const ALWAYS_OUT = ["pagefile.sys", "hiberfil.sys", "swapfile.sys", "$RECYCLE.BIN", "System Volume Information", "Windows\\CSC"];
+
+/** What a new backup leaves out until the user says otherwise: only what nobody would miss. */
+function automatic(p) {
+  if (!p.drive) return ["*.tmp", "~$*", "Thumbs.db"];
+  const local = `${p.source}:\\Users\\*\\AppData\\Local`;
+  return ["*.tmp", "*.~", "*.tib", "*.tibx", `${local}\\Temp\\*`, `${local}\\Microsoft\\Windows\\INetCache\\*`, `${local}\\Google\\Chrome\\User Data\\*\\Cache`,
+    `${local}\\Microsoft\\Edge\\User Data\\*\\Cache`, `${local}\\Mozilla\\Firefox\\Profiles\\*\\cache2`, `${local}\\Opera Software\\*\\*Cache`];
+}
+
+const suggested = () => (draft.drive ? automatic(draft) : [...automatic(draft), "desktop.ini", "node_modules", "__pycache__"]);
+
+/** Changes what a new backup is of; the automatic part of what is left out follows. */
+function changeSource(change) {
+  const old = automatic(draft);
+  change();
+  const own = draft.exclude.filter((pattern) => !old.includes(pattern) && (draft.drive || !pattern.includes("\\")));
+  draft.exclude = [...new Set([...automatic(draft), ...own.map((pattern) => pattern.replace(/^[a-z]:/i, `${draft.source}:`))])];
+}
+
+/** The folder that paths in the list have to be in; none if there are several. */
+const excludeRoot = (p) => (p.drive ? `${p.source}:` : p.folders.length === 1 ? p.folders[0].replace(/\\$/, "") : null);
+
+/** The same rules as in the program, to refuse a wrong line at once and not at the next backup. */
+function excludeProblem(p, pattern) {
+  if (/["<>|]/.test(pattern) || !pattern.replace(/[*?.\\]/g, "")) return `«${pattern}» نام یا الگوی درستی نیست.`;
+  if (!pattern.includes("\\")) return pattern.includes(":") ? `«${pattern}» نام یا الگوی درستی نیست.` : null;
+  const root = excludeRoot(p);
+  if (!root) return "وقتی چند پوشه دارید، در بخش «چه چیزی ذخیره نشود» فقط نام یا الگو بنویسید، نه مسیر.";
+  const inside = /^\\[^\\]/.test(pattern) || pattern.toLowerCase().startsWith(`${root.toLowerCase()}\\`);
+  return inside ? null : `\u2068${pattern}\u2069 داخل \u2066${root}\u2069 نیست.`;
+}
+
+function leaveOut(patterns) {
+  const problem = patterns.map((pattern) => excludeProblem(draft, pattern)).find(Boolean);
+  if (problem) return note(problem);
+  draft.exclude = [...new Set([...draft.exclude, ...patterns])];
+  renderSettings();
+  $("set-exclude").scrollTop = $("set-exclude").scrollHeight;
 }
 
 /** Hours and minutes in the form the program takes, or null. */
@@ -720,10 +934,16 @@ function timeIn(text) {
   return parts && parts[1] < 24 && parts[2] < 60 ? `${parts[1].padStart(2, "0")}:${parts[2]}` : null;
 }
 
+/** `old` is the backup that gets a new name. */
+function nameProblem(p, old = p.isNew ? null : plan) {
+  if ((!p.drive || p.id !== p.source) && (p.id.length < 2 || /[<>:"/\\|?*]|\.$/.test(p.id))) return "برای این پشتیبان یک نام ساده با دست‌کم دو حرف بنویسید.";
+  return plans.some((other) => other !== old && other.id.toLowerCase() === p.id.toLowerCase()) ? `پشتیبانی به نام ${planName(p)} از قبل هست.` : null;
+}
+
 function problemOf(p) {
-  if (!p.drive && (p.id.length < 2 || /[<>:"/\\|?*]|\.$/.test(p.id))) return "برای این پشتیبان یک نام ساده با دست‌کم دو حرف بنویسید.";
-  if (p.isNew && plans.some((other) => other.id.toLowerCase() === p.id.toLowerCase())) return `پشتیبانی به نام ${planName(p)} از قبل هست.`;
-  if (!p.drive && !p.folders.length) return "دست‌کم یک پوشه اضافه کنید.";
+  const problem = nameProblem(p) ?? (!p.drive && !p.folders.length ? "دست‌کم یک پوشه اضافه کنید." : null)
+    ?? p.exclude.map((pattern) => excludeProblem(p, pattern)).find(Boolean);
+  if (problem) return problem;
   if (!p.to) return "جای ذخیره پشتیبان را انتخاب کنید.";
   if (p.maxGb != null && !(Number.isInteger(p.maxGb) && p.maxGb > 0)) return "سقف حجم را با یک عدد مثل ۵۰ بنویسید، یا خالی بگذارید.";
   if (p.repeat === "week" && !p.days.length) return "دست‌کم یک روز هفته را انتخاب کنید.";
@@ -733,6 +953,7 @@ function problemOf(p) {
 }
 
 function savePlan() {
+  draft.id ||= draft.source;
   const problem = problemOf(draft);
   if (problem) return note(problem);
   const { isNew, ...saved } = draft;
@@ -751,23 +972,73 @@ function savePlan() {
   show("home");
 }
 
-function removePlan() {
-  const removed = plan;
-  const remove = () => {
-    plans.splice(plans.indexOf(removed), 1);
-    if (!plans.length) plans.push(structuredClone(DRIVE_PLAN));
-    usePlan(plans[0]);
-    show("home");
-  };
-  note("این پشتیبان و زمان‌بندی‌اش از فهرست برداشته شود؟ فایل پشتیبان روی دیسک می‌ماند.", "", ["برداشته شود", () => {
-    $("note").hidden = true;
-    if (state?.scheduled) return start({ kind: "unschedule", plan: removed }, remove);
-    remove();
-    refresh();
-  }]);
+/** Starts a new backup with the settings of another one. */
+function copyPlan(p) {
+  let i = 2;
+  while (plans.some((other) => other.id.toLowerCase() === `${p.id} ${i}`.toLowerCase())) i++;
+  draft = { ...structuredClone(p), id: `${p.id} ${i}`, last: "", isNew: true };
+  show("settings");
 }
 
-$("set-drive").lastElementChild.onchange = (event) => (draft.id = event.target.value);
+/** Moves the image file and the schedule of a backup to where `next` says. */
+function changePlan(p, next, kind) {
+  const store = () => {
+    plans[plans.indexOf(p)] = next;
+    states.delete(p.id);
+    usePlan(next);
+  };
+  const s = states.get(p.id);
+  show("home");
+  if (s) return start({ kind: "move", image: s.image, plan: next }, store, kind);
+  store(); // it has no destination yet
+  refresh();
+}
+
+async function renamePlan(p) {
+  const answer = await ask({ title: `نام تازه ${planName(p)}`, ok: "تغییر نام", value: p.id === p.source ? "" : p.id,
+    placeholder: p.drive ? `خالی یعنی ${p.source}` : "",
+    text: "نام فایل پشتیبان، زمان‌بندی و سابقه اجراها هم عوض می‌شود." });
+  const next = { ...p, id: answer?.value || p.source || p.id };
+  if (!answer || next.id === p.id) return;
+  const problem = nameProblem(next, p);
+  if (problem) return note(problem);
+  changePlan(p, next, "rename");
+}
+
+async function movePlan(p) {
+  const to = await chooseFolder("جای تازه فایل پشتیبان");
+  if (to && to !== p.to) changePlan(p, { ...p, to }, "move");
+}
+
+async function deletePlan(p) {
+  const s = states.get(p.id);
+  const file = s?.connected && s.size > 0;
+  const answer = await ask({ title: `حذف ${planName(p)}`, ok: "حذف", danger: true,
+    text: "پشتیبان و زمان‌بندی‌اش از فهرست برداشته می‌شود. تا گزینه زیر را نزنید، فایل پشتیبان روی دیسک می‌ماند.",
+    check: file ? `فایل پشتیبان (${size(s.size)}) هم حذف شود` : "" });
+  if (!answer) return;
+  if (answer.checked) {
+    const sure = await ask({ title: "فایل پشتیبان برای همیشه حذف شود؟", ok: "برای همیشه حذف شود", danger: true,
+      text: `\u2068${s.image}\u2069 با ${number.format(s.backups.length)} نسخه پاک می‌شود. به سطل بازیافت نمی‌رود و برگشت ندارد.` });
+    if (!sure) return;
+  }
+  const remove = () => {
+    plans.splice(plans.indexOf(p), 1);
+    states.delete(p.id);
+    if (!plans.length) plans.push({ ...structuredClone(DRIVE_PLAN), exclude: automatic(DRIVE_PLAN) });
+    usePlan(p === plan ? plans[0] : plan);
+    show("home");
+  };
+  if (answer.checked) return start({ kind: "discard", image: s.image }, remove);
+  if (s?.scheduled) return start({ kind: "unschedule", plan: p }, remove);
+  remove();
+  refresh();
+}
+
+$("set-drive").lastElementChild.onchange = (event) => {
+  changeSource(() => (draft.source = event.target.value));
+  renderSettings();
+};
 $("set-name").oninput = () => (draft.id = $("set-name").value.trim());
 $("add-folder").onclick = async () => {
   const added = await dialog.open({ directory: true, multiple: true, title: "پوشه‌هایی که ذخیره می‌شوند" });
@@ -794,7 +1065,35 @@ $("set-first").onchange = () => (draft.keepFirst = $("set-first").checked);
 $("set-max").oninput = () => (draft.maxGb = $("set-max").value.trim() ? Number(latinDigits($("set-max").value)) : null);
 $("set-compact").onchange = () => (draft.compact = $("set-compact").checked);
 $("set-verify").onchange = () => (draft.verify = $("set-verify").checked);
-$("set-exclude").oninput = () => (draft.exclude = $("set-exclude").value.split("\n").map((line) => line.trim()).filter(Boolean));
+$("set-retry").onchange = () => {
+  draft.retry = Number($("set-retry").value);
+  renderSettings();
+};
+$("set-retry-wait").onchange = () => (draft.retryWait = Number($("set-retry-wait").value));
+$("set-shutdown").onchange = () => (draft.shutdown = $("set-shutdown").checked);
+$("set-compression").onchange = () => (draft.compression = $("set-compression").value);
+$("set-low").onchange = () => (draft.lowPriority = $("set-low").checked);
+$("set-exclude").onchange = () => ($("exclude-remove").disabled = !$("set-exclude").selectedOptions.length);
+$("set-exclude").onkeydown = (event) => event.key === "Delete" && $("exclude-remove").click();
+$("exclude-remove").onclick = () => {
+  const gone = [...$("set-exclude").selectedOptions].map((option) => option.value);
+  draft.exclude = draft.exclude.filter((pattern) => !gone.includes(pattern));
+  renderSettings();
+};
+$("exclude-add").onclick = () => {
+  const root = excludeRoot(draft);
+  const pick = (directory) => async () => {
+    const paths = await dialog.open({ directory, multiple: true, defaultPath: `${root}\\`, title: "چه چیزی ذخیره نشود" });
+    if (paths) leaveOut(paths);
+  };
+  const write = async () => {
+    const answer = await ask({ title: "چه چیزی ذخیره نشود", ok: "افزودن", value: "", dir: "ltr", placeholder: "*.tmp",
+      text: root ? "یک نام یا الگو، مثل \u2066*.log\u2069 یا node_modules، یا یک مسیر." : "یک نام یا الگو، مثل \u2066*.log\u2069 یا node_modules." });
+    if (answer?.value) leaveOut([answer.value.replaceAll("/", "\\").replace(/(.)\\$/, "$1")]);
+  };
+  if (!root) return write();
+  openMenu($("exclude-add").getBoundingClientRect(), [["پوشه…", pick(true)], ["فایل…", pick(false)], ["نام یا الگو…", write]]);
+};
 $("set-before").oninput = () => (draft.before = $("set-before").value.trim());
 $("set-after").oninput = () => (draft.after = $("set-after").value.trim());
 $("suggest").onclick = () => {
@@ -802,7 +1101,7 @@ $("suggest").onclick = () => {
   renderSettings();
 };
 $("save-plan").onclick = savePlan;
-$("remove-plan").onclick = removePlan;
+$("remove-plan").onclick = () => deletePlan(plan);
 $("drop-draft").onclick = () => {
   draft = null;
   show("home");
@@ -909,7 +1208,10 @@ function show(name) {
   renderProgress();
   if (name === "browse") renderFiles();
   if (name === "report") renderReport();
-  if (name === "settings") renderSettings();
+  if (name === "settings") {
+    renderSettings();
+    document.querySelector("#settings .scroll").scrollTop = 0;
+  }
   if (name === "usb") renderSticks();
   if (name === "app") renderApp();
 }
@@ -923,10 +1225,11 @@ for (const button of document.querySelectorAll("[data-window]")) {
   button.onclick = () => tauriWindow.getCurrentWindow()[button.dataset.window]();
 }
 $("new-plan").onclick = () => {
-  draft = { ...structuredClone(FOLDER_PLAN), isNew: true };
+  draft = { ...structuredClone(FOLDER_PLAN), exclude: automatic(FOLDER_PLAN), isNew: true };
   show("settings");
 };
 $("condition").onclick = () => show("home");
+$("end-source").onclick = $("end-target").onclick = () => show("settings");
 $("backup").onclick = () => (plan.to ? start({ kind: "backup", plan }) : show("settings"));
 $("verify").onclick = () => start({ kind: "verify", image: state.image });
 $("compact").onclick = () => start({ kind: "compact", image: state.image });

@@ -1,22 +1,23 @@
-use crate::{BackupArgs, Event, When, disk, drive_of, quietly, wim};
+use crate::{BackupArgs, Compression, Event, When, confirm_erase, disk, drive_of, quietly, tool, wim};
 use anyhow::{Context, Error, Result, bail};
+use clap::ValueEnum;
 use std::ffi::OsString;
-use std::io::Write;
+use std::io::{ErrorKind, Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf, absolute};
 use std::ptr::{null, null_mut};
 use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSendMessageW,
 };
-use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
+use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, GetCurrentProcess, SetPriorityClass};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_RIGHT, MB_RTLREADING, SW_SHOWNORMAL};
-
-/// Fast LZX: close to the size of the default level in much less time.
-const COMPRESS: &str = "--compress=LZX:20";
 
 /// Start of the description of a backup of folders, which cannot be restored as a drive.
 pub const FOLDERS: &str = "Folders of ";
@@ -41,7 +42,11 @@ pub fn backup(args: &BackupArgs) -> Result<()> {
         println!("Nothing to do: the backup disk is not connected, or today's backup is done.");
         return Ok(());
     }
-    let result = create_with_commands(args);
+    if args.low_priority {
+        // wimlib and the commands inherit it.
+        unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS) };
+    }
+    let result = create_with_retries(args);
     let line = match &result {
         Ok(summary) => format!("OK, {summary}"),
         Err(e) => format!("FAILED: {e:#}").replace(['\r', '\n'], " "),
@@ -63,6 +68,13 @@ pub fn backup(args: &BackupArgs) -> Result<()> {
     {
         tell(args, e);
     }
+    if args.shutdown {
+        if idle() < Duration::from_secs(600) {
+            println!("The computer stays on because somebody is using it.");
+        } else if let Err(e) = tool("shutdown", &["/s", "/t", "60"]) {
+            println!("WARNING: the computer was not turned off: {e:#}");
+        }
+    }
     result?;
     logged.context("the backup is good, but the log was not written")
 }
@@ -70,6 +82,27 @@ pub fn backup(args: &BackupArgs) -> Result<()> {
 /// False if there was a good backup today.
 fn is_due(runs: &[(String, String)], now: &str) -> bool {
     !runs.iter().any(|(time, outcome)| time[..10] == now[..10] && (!failed(outcome) || outcome.contains(GOOD)))
+}
+
+/// Time since the last key or mouse movement. Turning off closes programs without saving, and a missed
+/// run may be made up just when somebody starts to work.
+fn idle() -> Duration {
+    let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let known = unsafe { GetLastInputInfo(&mut last) } != 0;
+    Duration::from_millis(if known { unsafe { GetTickCount() }.wrapping_sub(last.dwTime).into() } else { 0 })
+}
+
+fn create_with_retries(args: &BackupArgs) -> Result<String> {
+    for left in (1..=args.retry).rev() {
+        match create_with_commands(args) {
+            Err(e) if !format!("{e:#}").starts_with(GOOD) => {
+                println!("WARNING: {e:#}\nTrying again in {} min; tries left: {left}", args.retry_wait);
+                std::thread::sleep(Duration::from_secs(60 * u64::from(args.retry_wait)));
+            }
+            result => return result,
+        }
+    }
+    create_with_commands(args)
 }
 
 fn create_with_commands(args: &BackupArgs) -> Result<String> {
@@ -223,7 +256,14 @@ fn create(args: &BackupArgs) -> Result<String> {
         capture("append", &image, &[])?;
     } else {
         let partial = image.with_extension("wim.partial");
-        capture("capture", &partial, &[COMPRESS])?;
+        // Level 20 of LZX comes close to the size of the default level in much less time.
+        let compress = match args.compression {
+            Compression::None => "--compress=none",
+            Compression::Fast => "--compress=XPRESS",
+            Compression::Normal => "--compress=LZX:20",
+            Compression::High => "--compress=LZX:100",
+        };
+        capture("capture", &partial, &[compress])?;
         std::fs::rename(&partial, &image)?;
     }
     let size_full = size();
@@ -399,11 +439,144 @@ fn task_name(id: &str) -> String {
 /// The task is made from XML because the plain `schtasks` options cannot ask for a missed run to be
 /// made up later, stop on battery power and limit the command line to 261 characters.
 pub fn schedule(args: &BackupArgs, when: &When) -> Result<()> {
+    if when.is_never() {
+        bail!("give a start time with --time, or an event with --on");
+    }
     check(args)?;
+    create_schedule(args, when)
+}
+
+fn create_schedule(args: &BackupArgs, when: &When) -> Result<()> {
     let task = task_name(&args.id());
     create_task(&task, &task_xml(args, when)?)?;
     println!("Task \"{task}\" was created; it runs while you are signed in.");
     Ok(())
+}
+
+impl When {
+    fn is_never(&self) -> bool {
+        self.time.is_empty() && self.on.is_empty()
+    }
+}
+
+/// The name or drive letter in the name of an image file of this computer.
+fn id_of(image: &Path) -> Result<String> {
+    let start = format!("{}-", std::env::var("COMPUTERNAME")?);
+    let name = image.file_name().unwrap_or_default().to_string_lossy();
+    let id = name.strip_prefix(&start).and_then(|rest| rest.strip_suffix(".wim"));
+    id.map(String::from).with_context(|| format!("{} is not an image file of this computer", image.display()))
+}
+
+/// Moves or renames the image file. The old file and the old task stay until the new ones are complete.
+pub fn move_image(from: &Path, args: &BackupArgs, when: &When) -> Result<()> {
+    let old = id_of(from)?;
+    let new = args.id();
+    check(args)?;
+    let exists = from.exists();
+    if !exists && !connected(from) {
+        bail!("the disk of {} is not connected", from.display());
+    }
+    let to = image_path(&args.to, &new)?;
+    // A name that differs only in upper and lower case is the same file.
+    if exists && to.exists() && full_path(&to)?.to_lowercase() != full_path(from)?.to_lowercase() {
+        bail!("{} already exists; choose another name or folder", to.display());
+    }
+    std::fs::create_dir_all(&args.to)?;
+    let copied = match std::fs::rename(from, &to) {
+        Ok(()) => false,
+        // Before the first backup there is only the schedule to change.
+        Err(_) if !exists => false,
+        Err(e) if e.kind() == ErrorKind::CrossesDevices => {
+            let partial = to.with_extension("wim.partial");
+            let result = copy(from, &partial).and_then(|_| wim::verify(&partial)).and_then(|_| Ok(std::fs::rename(&partial, &to)?));
+            if result.is_err() {
+                let _ = std::fs::remove_file(&partial);
+            }
+            result?;
+            true
+        }
+        Err(e) => return Err(e).with_context(|| format!("cannot move {}", from.display())),
+    };
+    if !when.is_never()
+        && let Err(e) = create_schedule(args, when)
+    {
+        let undone = if !exists {
+            Ok(())
+        } else if copied {
+            std::fs::remove_file(&to)
+        } else {
+            std::fs::rename(&to, from)
+        };
+        if undone.is_err() {
+            println!("WARNING: the image file is now {}", to.display());
+        }
+        return Err(e);
+    }
+    // The backup is complete in its new place, so nothing below makes the move a failure.
+    let warn = |what: &str, result: Result<()>| {
+        if let Err(e) = result {
+            println!("WARNING: {what}: {e:#}");
+        }
+    };
+    if copied {
+        warn("the old image file is still there", std::fs::remove_file(from).map_err(Error::from));
+    }
+    if task_name(&old).to_lowercase() != task_name(&new).to_lowercase() && is_scheduled(&old) {
+        warn("the old schedule is still there", unschedule(&old));
+    }
+    if old != new {
+        warn("the log still has the old name", rename_in_log(&old, &new));
+    }
+    println!("The image file is {} {}", if exists { "now" } else { "going to be" }, to.display());
+    Ok(())
+}
+
+fn rename_in_log(old: &str, new: &str) -> Result<()> {
+    let path = log_folder().join(LOG);
+    let Ok(log) = std::fs::read_to_string(&path) else { return Ok(()) };
+    let renamed: String = log.lines().map(|line| renamed(line, old, new) + "\n").collect();
+    Ok(std::fs::write(path, renamed)?)
+}
+
+/// A line of the log is "2026-12-27 20:00:01 name: outcome".
+fn renamed(line: &str, old: &str, new: &str) -> String {
+    match line.get(20..).and_then(|rest| rest.strip_prefix(old)).filter(|rest| rest.starts_with(": ")) {
+        Some(rest) => format!("{}{new}{rest}", &line[..20]),
+        None => line.into(),
+    }
+}
+
+/// Copies with progress lines like those of wimlib.
+fn copy(from: &Path, to: &Path) -> Result<()> {
+    // Nothing may write to the file meanwhile, or that would be lost.
+    let mut source = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(from)?;
+    let total = source.metadata()?.len();
+    let mut target = std::fs::File::create(to)?;
+    let (mut buffer, mut done, mut shown) = (vec![0; 4 << 20], 0, Instant::now());
+    let gib = |bytes: u64| bytes as f64 / (1 << 30) as f64;
+    loop {
+        let n = source.read(&mut buffer)?;
+        target.write_all(&buffer[..n]).with_context(|| format!("cannot write {}", to.display()))?;
+        done += n as u64;
+        if n == 0 || shown.elapsed() > Duration::from_millis(500) {
+            shown = Instant::now();
+            print!("\rCopying file data: {:.1} GiB of {:.1} GiB ({}%) done", gib(done), gib(total), done * 100 / total.max(1));
+            std::io::stdout().flush()?;
+        }
+        if n == 0 {
+            println!();
+            return Ok(target.sync_all()?);
+        }
+    }
+}
+
+/// Deletes the file first: while a backup runs that fails, and then nothing has changed.
+pub fn discard(image: &Path) -> Result<()> {
+    let id = id_of(image)?;
+    println!("{} and all backups in it will be deleted for good.", image.display());
+    confirm_erase("DELETE")?;
+    std::fs::remove_file(image)?;
+    if is_scheduled(&id) { unschedule(&id) } else { Ok(()) }
 }
 
 fn create_task(name: &str, xml: &str) -> Result<()> {
@@ -442,12 +615,14 @@ fn quoted(arg: &str) -> String {
     line + &"\\".repeat(backslashes) + "\""
 }
 
-/// The command line that repeats this backup.
+/// The command line that repeats this backup. Tasks run below normal priority without being told.
 fn command_line(args: &BackupArgs) -> Result<String> {
     let mut line = format!("backup --notify \"--to={}\"", full_path(&args.to)?);
-    match &args.name {
-        Some(name) => line += &format!(" \"--name={name}\""),
-        None => line += &format!(" --source={}", args.source),
+    if args.folder.is_empty() {
+        line += &format!(" --source={}", args.source);
+    }
+    if let Some(name) = &args.name {
+        line += &format!(" \"--name={name}\"");
     }
     for folder in &args.folder {
         line += &format!(" \"--folder={}\"", full_path(folder)?);
@@ -467,6 +642,15 @@ fn command_line(args: &BackupArgs) -> Result<String> {
     }
     if let Some(mb) = args.max_size {
         line += &format!(" --max-size={mb}");
+    }
+    if args.compression != Compression::Normal {
+        line += &format!(" --compression={}", args.compression.to_possible_value().unwrap().get_name());
+    }
+    if args.retry > 0 {
+        line += &format!(" --retry={} --retry-wait={}", args.retry, args.retry_wait);
+    }
+    if args.shutdown {
+        line += " --shutdown";
     }
     if args.no_verify {
         line += " --no-verify";
@@ -579,6 +763,11 @@ mod tests {
             keep_first: false,
             compact: false,
             max_size: None,
+            compression: Compression::Normal,
+            low_priority: false,
+            retry: 0,
+            retry_wait: 5,
+            shutdown: false,
             no_verify: false,
             notify: false,
             before: None,
@@ -612,6 +801,15 @@ mod tests {
         let xml = task_xml(&args, &weekly).unwrap();
         assert!(xml.contains(r#"backup --notify "--to=E:\A &amp; B" --source=C --keep=3<"#));
         assert!(xml.contains("T20:15:00</StartBoundary>") && xml.contains("<Friday /><Saturday />"));
+        args.name = Some("My disk".into());
+        args.compression = Compression::High;
+        args.retry = 2;
+        args.shutdown = true;
+        assert_eq!(
+            command_line(&args).unwrap(),
+            r#"backup --notify "--to=E:\A & B" --source=C "--name=My disk" --keep=3 --compression=high --retry=2 --retry-wait=5 --shutdown"#
+        );
+        args = self::args();
         args.name = Some("My files".into());
         args.folder = vec![r"D:\a b\".into()];
         args.exclude = vec!["*.tmp".into(), r"D:\a b\c\".into()];
@@ -644,6 +842,17 @@ mod tests {
         ] {
             assert_eq!(list(folders, pattern), None, "{pattern}");
         }
+    }
+
+    #[test]
+    fn a_new_name_changes_only_the_lines_of_that_backup() {
+        let line = "2026-12-27 20:00:01 C: OK, 1 s";
+        assert_eq!(renamed(line, "C", "My disk"), "2026-12-27 20:00:01 My disk: OK, 1 s");
+        assert_eq!(renamed("2026-12-27 20:00:01 C 2: OK, 1 s", "C", "x y"), "2026-12-27 20:00:01 C 2: OK, 1 s");
+        assert_eq!(renamed("short", "C", "x y"), "short");
+        let pc = std::env::var("COMPUTERNAME").unwrap();
+        assert_eq!(id_of(Path::new(&format!(r"E:\b\{pc}-a.b c.wim"))).unwrap(), "a.b c");
+        assert!(id_of(Path::new(r"E:\b\other.wim")).is_err());
     }
 
     #[test]
