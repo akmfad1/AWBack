@@ -76,6 +76,15 @@ pub fn delete(wim: &Path, index: u32) -> Result<()> {
     run(&[OsStr::new("delete"), wim.as_os_str(), index.to_string().as_ref(), "--soft".as_ref()])
 }
 
+pub fn verify(wim: &Path) -> Result<()> {
+    run(&[OsStr::new("verify"), wim.as_os_str()])
+}
+
+/// Rewrites the file without the data of removed backups. The old file stays until the new one is complete.
+pub fn compact(wim: &Path) -> Result<()> {
+    run(&[OsStr::new("optimize"), wim.as_os_str()])
+}
+
 pub fn extract(wim: &Path, index: u32, to: &Path, paths: &[String]) -> Result<()> {
     let mut names = std::collections::HashSet::new();
     for path in paths {

@@ -1,136 +1,337 @@
-use crate::{BackupArgs, Day, disk, drive_of, tool, wim};
+use crate::{BackupArgs, When, disk, drive_of, tool, wim};
 use anyhow::{Context, Result, bail};
-use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, absolute};
 use std::process::Command;
+use std::time::Instant;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// Fast LZX: close to the size of the default level in much less time.
 const COMPRESS: &str = "--compress=LZX:20";
 
+/// Start of the description of a backup of folders, which cannot be restored as a drive.
+pub const FOLDERS: &str = "Folders of ";
+
+/// What wimlib leaves out of a drive when it is not given a list.
+const NEVER_NEEDED: &str = r"
+\$ntfs.log
+\hiberfil.sys
+\pagefile.sys
+\swapfile.sys
+\System Volume Information
+\RECYCLER
+\$RECYCLE.BIN
+\Windows\CSC
+";
+
 pub fn backup(args: &BackupArgs) -> Result<()> {
-    check_destination(args)?;
+    check(args)?;
     std::fs::create_dir_all(&args.to)?;
     let result = create(args);
     let line = match &result {
-        Ok(()) => "OK".to_string(),
-        Err(e) => format!("FAILED: {e:#}"),
+        Ok(summary) => format!("OK, {summary}"),
+        Err(e) => format!("FAILED: {e:#}").replace(['\r', '\n'], " "),
     };
     // Scheduled runs have no window to read, so the outcome is also kept next to the image.
-    let mut log = std::fs::File::options().create(true).append(true).open(args.to.join("wimback.log"))?;
-    writeln!(log, "{} {}: {line}", now(), args.source)?;
-    result
+    let mut log = std::fs::File::options().create(true).append(true).open(args.to.join(LOG))?;
+    writeln!(log, "{} {}: {line}", now(), args.id())?;
+    result.map(drop)
 }
 
-/// The image file that holds the backups of a drive of this computer.
-pub fn image_path(to: &Path, source: char) -> Result<PathBuf> {
-    Ok(to.join(format!("{}-{source}.wim", std::env::var("COMPUTERNAME")?)))
+const LOG: &str = "wimback.log";
+
+/// End time and outcome of the runs of one backup, oldest first.
+pub fn runs(to: &Path, id: &str) -> Vec<(String, String)> {
+    let log = std::fs::read_to_string(to.join(LOG)).unwrap_or_default();
+    let run = |line: &str| {
+        let outcome = line.get(20..)?.strip_prefix(id)?.strip_prefix(": ")?;
+        Some((line[..19].to_string(), outcome.to_string()))
+    };
+    log.lines().filter_map(run).collect()
 }
 
-fn create(args: &BackupArgs) -> Result<()> {
+/// The image file that holds the backups of a drive or of folders of this computer.
+pub fn image_path(to: &Path, id: &str) -> Result<PathBuf> {
+    Ok(to.join(format!("{}-{id}.wim", std::env::var("COMPUTERNAME")?)))
+}
+
+/// A file for a program that reads its input from one; removed afterwards.
+struct TempFile(PathBuf);
+
+impl TempFile {
+    fn new(name: &str, content: impl AsRef<[u8]>) -> Result<TempFile> {
+        let file = TempFile(std::env::temp_dir().join(format!("wimback-{}-{name}", std::process::id())));
+        std::fs::write(&file.0, content)?;
+        Ok(file)
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Returns the numbers for the log.
+fn create(args: &BackupArgs) -> Result<String> {
+    let started = Instant::now();
     let computer = std::env::var("COMPUTERNAME")?;
-    let image = image_path(&args.to, args.source)?;
-    let source = format!(r"{}:\", args.source);
+    let image = image_path(&args.to, &args.id())?;
+    let size = || std::fs::metadata(&image).map_or(0, |m| m.len());
+    let size_before = size();
     let name = now();
-    let description = format!("{}: of {computer}", args.source);
+    let exclusions = TempFile::new("exclusions.txt", exclusions(args)?)?;
+    let list = TempFile::new("folders.txt", source_list(&args.folder)?)?;
 
-    // --norpfix keeps link targets as they are. Otherwise links to C: would point to whatever letter
-    // the drive has in WinPE while restoring.
+    let capture = |command: &str, file: &Path, options: &[&str]| {
+        let mut line: Vec<OsString> = vec![command.into()];
+        if args.folder.is_empty() {
+            line.extend([format!(r"{}:\", args.source).into(), file.into(), name.clone().into()]);
+            line.push(format!("{}: of {computer}", args.source).into());
+        } else {
+            line.extend([list.0.clone().into(), file.into(), name.clone().into()]);
+            line.extend([format!("{FOLDERS}{computer}").into(), "--source-list".into()]);
+        }
+        // --norpfix keeps link targets as they are. Otherwise links to C: would point to whatever letter
+        // the drive has in WinPE while restoring.
+        line.extend(["--snapshot", "--norpfix"].iter().chain(options).map(OsString::from));
+        line.push(format!("--config={}", exclusions.0.display()).into());
+        wim::run(&line)?;
+        if args.no_verify { Ok(()) } else { wim::verify(file) }
+    };
     if image.exists() {
         // Data that is already in the file is stored only once. --update-of would be faster, but it
         // trusts timestamps, which Windows does not update for files held open (databases).
-        wim::run(&[
-            OsStr::new("append"), source.as_ref(), image.as_os_str(), name.as_ref(), description.as_ref(),
-            "--snapshot".as_ref(), "--norpfix".as_ref(),
-        ])?;
-        check(args, &image)?;
+        capture("append", &image, &[])?;
     } else {
         let partial = image.with_extension("wim.partial");
-        wim::run(&[
-            OsStr::new("capture"), source.as_ref(), partial.as_os_str(), name.as_ref(), description.as_ref(),
-            "--snapshot".as_ref(), "--norpfix".as_ref(), COMPRESS.as_ref(),
-        ])?;
-        check(args, &partial)?;
+        capture("capture", &partial, &[COMPRESS])?;
         std::fs::rename(&partial, &image)?;
     }
+    let size_full = size();
 
     // Old backups go only after the new one is known to be good.
-    for _ in args.keep as usize..wim::images(&image)?.len() {
-        wim::delete(&image, 1)?;
+    let images = wim::images(&image)?;
+    let names: Vec<&str> = images.iter().map(|i| i.name.as_str()).collect();
+    let old = expired(&names, args.keep, args.keep_days);
+    for &index in old.iter().rev() {
+        wim::delete(&image, index)?;
+    }
+    if args.compact
+        && !old.is_empty()
+        && let Err(e) = wim::compact(&image)
+    {
+        println!("WARNING: the backup is good, but the space of removed backups was not freed: {e:#}");
     }
     println!("Backup {name} is in {}", image.display());
-    Ok(())
+    Ok(format!(
+        "{} s, data {}, added {}, freed {}",
+        started.elapsed().as_secs(),
+        images.last().map_or(0, |i| i.bytes),
+        size_full.saturating_sub(size_before),
+        size_full.saturating_sub(size())
+    ))
 }
 
-fn check(args: &BackupArgs, image: &Path) -> Result<()> {
-    if args.no_verify {
-        return Ok(());
-    }
-    wim::run(&[OsStr::new("verify"), image.as_os_str()])
+/// Numbers of the backups to remove. The newest one always stays, however old the others are.
+fn expired(names: &[&str], keep: u32, keep_days: Option<u32>) -> Vec<u32> {
+    let Some((newest, older)) = names.split_last() else { return vec![] };
+    let is_old = |i: usize| match keep_days {
+        None => names.len() - i > keep as usize,
+        Some(days) => match (day_number(newest), day_number(older[i])) {
+            (Some(today), Some(day)) => today - day > days.into(),
+            _ => false,
+        },
+    };
+    (0..older.len()).filter(|&i| is_old(i)).map(|i| i as u32 + 1).collect()
 }
 
-fn check_destination(args: &BackupArgs) -> Result<()> {
-    let source = disk::find_volume(args.source)?;
-    if source.fs != "NTFS" {
-        bail!("{}: is not an NTFS drive", args.source);
+/// Number of the day in a backup name such as "2026-12-27 20:00:01", to count the days between two.
+fn day_number(name: &str) -> Option<i64> {
+    let mut parts = name.get(..10)?.split('-').map(|part| part.parse::<i64>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    // With March as the first month, the leap day is the last day of the year.
+    let (year, month) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    Some(365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + day)
+}
+
+/// Absolute path without a backslash at the end.
+fn full_path(path: &Path) -> Result<String> {
+    Ok(absolute(path)?.display().to_string().trim_end_matches('\\').to_string())
+}
+
+/// Folders for wimlib's --source-list; D:\a\b becomes \D\a\b in the backup.
+fn source_list(folders: &[PathBuf]) -> Result<String> {
+    let mut list = String::new();
+    for folder in folders {
+        let path = full_path(folder)?;
+        list += &format!("\"{path}\" \"\\{}\"\n", path.replacen(':', "", 1));
     }
-    let Some(letter) = drive_of(&args.to)? else { return Ok(()) };
-    if letter == args.source {
+    Ok(list)
+}
+
+/// wimlib's list of what to leave out. Its paths start at the folder being read and count for every
+/// folder of the backup, so with several folders a path could also hit a wrong one and is refused.
+fn exclusions(args: &BackupArgs) -> Result<String> {
+    let root = match args.folder.as_slice() {
+        [] => Some(format!("{}:", args.source)),
+        [folder] => Some(full_path(folder)?),
+        _ => None,
+    };
+    let mut list = String::from("[ExclusionList]\n");
+    if args.folder.is_empty() {
+        list += NEVER_NEEDED;
+    }
+    for given in &args.exclude {
+        let pattern = given.trim().replace('/', "\\");
+        let mut pattern = pattern.trim_end_matches('\\');
+        if pattern.contains('\\') {
+            let Some(root) = &root else {
+                bail!("cannot leave out {given}: a backup of several folders takes only names such as *.tmp");
+            };
+            if pattern.get(..root.len()).is_some_and(|start| start.eq_ignore_ascii_case(root)) {
+                pattern = &pattern[root.len()..];
+            }
+            if !pattern.starts_with('\\') || pattern.starts_with(r"\\") {
+                bail!("cannot leave out {given}: it is not in {root}");
+            }
+        }
+        if pattern.contains([':', '"', '\n', '\r']) {
+            bail!("cannot leave out {given}: it is not a file name or path");
+        }
+        if pattern.trim_matches(['*', '?', '.', '\\']).is_empty() {
+            bail!("cannot leave out {given:?}: nothing would be left");
+        }
+        list += &format!("\"{pattern}\"\n");
+    }
+    Ok(list)
+}
+
+/// Refuses what cannot work, before anything is written.
+fn check(args: &BackupArgs) -> Result<()> {
+    exclusions(args)?;
+    let to = full_path(&args.to)?;
+    let mut sources = vec![args.source];
+    if !args.folder.is_empty() {
+        sources.clear();
+        for folder in &args.folder {
+            let path = full_path(folder)?;
+            let letter = drive_of(folder)?.with_context(|| format!("{path} is not on a drive of this computer"))?;
+            if path.len() == 2 {
+                bail!("{path} is a whole drive; use --source for it");
+            }
+            if !folder.is_dir() {
+                bail!("the folder {path} was not found");
+            }
+            if Path::new(&to.to_lowercase()).starts_with(path.to_lowercase()) {
+                bail!("the backup cannot be stored in a folder being backed up");
+            }
+            sources.push(letter);
+        }
+    }
+    let target = drive_of(&args.to)?;
+    if args.folder.is_empty() && target == Some(args.source) {
         bail!("the backup cannot be stored on the drive being backed up");
     }
-    let target = disk::find_volume(letter)?;
-    if target.fs == "FAT32" {
-        bail!("{letter}: is FAT32, which cannot hold files over 4 GB; use NTFS or exFAT");
-    }
-    if let (Some(a), Some(b)) = (source.place, target.place)
-        && a.0 == b.0
+    let target = target.map(disk::find_volume).transpose()?;
+    if let Some(target) = &target
+        && target.fs == "FAT32"
     {
-        println!("WARNING: {letter}: is on the same physical disk; if that disk fails, the backup is lost too.");
+        bail!("{}: is FAT32, which cannot hold files over 4 GB; use NTFS or exFAT", target.letter);
+    }
+    sources.sort();
+    sources.dedup();
+    for letter in sources {
+        let source = disk::find_volume(letter)?;
+        if source.fs != "NTFS" {
+            bail!("{letter}: is not an NTFS drive");
+        }
+        if let Some(target) = &target
+            && let (Some(a), Some(b)) = (source.place, target.place)
+            && a.0 == b.0
+        {
+            let to = target.letter;
+            println!("WARNING: {to}: is on the same physical disk as {letter}:; if that disk fails, the backup is lost too.");
+        }
     }
     Ok(())
 }
 
-fn task_name(source: char) -> String {
-    format!("wimback {source}")
+fn task_name(id: &str) -> String {
+    format!("wimback {id}")
 }
 
 /// The task is made from XML because the plain `schtasks` options cannot ask for a missed run to be
 /// made up later, stop on battery power and limit the command line to 261 characters.
-pub fn schedule(args: &BackupArgs, time: &str, day: Option<Day>) -> Result<()> {
-    check_destination(args)?;
-    let xml = task_xml(args, time, day)?;
-    let file = std::env::temp_dir().join(format!("wimback-{}.xml", std::process::id()));
-    std::fs::write(&file, xml.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())?;
-    let task = task_name(args.source);
-    let result = tool("schtasks", &["/Create", "/F", "/TN", &task, "/XML", &file.to_string_lossy()]);
-    let _ = std::fs::remove_file(&file);
-    result.context("the task was not created")?;
+pub fn schedule(args: &BackupArgs, when: &When) -> Result<()> {
+    check(args)?;
+    let xml = task_xml(args, when)?;
+    let file = TempFile::new("task.xml", xml.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())?;
+    let task = task_name(&args.id());
+    tool("schtasks", &["/Create", "/F", "/TN", &task, "/XML", &file.0.to_string_lossy()])
+        .context("the task was not created")?;
     println!("Task \"{task}\" was created; it runs while you are signed in.");
     Ok(())
 }
 
-fn task_xml(args: &BackupArgs, time: &str, day: Option<Day>) -> Result<String> {
+/// The command line that repeats this backup.
+fn command_line(args: &BackupArgs) -> Result<String> {
+    let mut line = format!("backup \"--to={}\"", full_path(&args.to)?);
+    match &args.name {
+        Some(name) => line += &format!(" \"--name={name}\""),
+        None => line += &format!(" --source={}", args.source),
+    }
+    for folder in &args.folder {
+        line += &format!(" \"--folder={}\"", full_path(folder)?);
+    }
+    for pattern in &args.exclude {
+        // A backslash before the quote would escape it.
+        line += &format!(" \"--exclude={}\"", pattern.trim_end_matches('\\'));
+    }
+    match args.keep_days {
+        Some(days) => line += &format!(" --keep-days={days}"),
+        None => line += &format!(" --keep={}", args.keep),
+    }
+    if args.compact {
+        line += " --compact";
+    }
+    if args.no_verify {
+        line += " --no-verify";
+    }
+    Ok(line)
+}
+
+fn task_xml(args: &BackupArgs, when: &When) -> Result<String> {
+    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS: &str = "<January /><February /><March /><April /><May /><June /><July /><August /><September />\
+                          <October /><November /><December />";
     let escape = |s: String| s.replace('&', "&amp;").replace('<', "&lt;");
-    let exe = escape(std::env::current_exe()?.display().to_string());
-    let to = std::path::absolute(&args.to)?.display().to_string();
-    let to = escape(to.trim_end_matches('\\').into());
-    let verify = if args.no_verify { " --no-verify" } else { "" };
-    let when = match day {
-        None => "<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>".to_string(),
-        Some(day) => {
-            let name = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day as usize];
-            format!(
-                "<ScheduleByWeek><DaysOfWeek><{name} /></DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>"
-            )
-        }
+    let days = if let Some(date) = when.date {
+        format!(
+            "<ScheduleByMonth><DaysOfMonth><Day>{date}</Day></DaysOfMonth><Months>{MONTHS}</Months></ScheduleByMonth>"
+        )
+    } else if when.day.is_empty() {
+        "<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>".to_string()
+    } else {
+        let days: String = when.day.iter().map(|&day| format!("<{} />", DAYS[day as usize])).collect();
+        format!("<ScheduleByWeek><DaysOfWeek>{days}</DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>")
+    };
+    let repeat = when.every.map_or(String::new(), |hours| {
+        format!("<Repetition><Interval>PT{hours}H</Interval><Duration>P1D</Duration></Repetition>")
+    });
+    let today = &now()[..10];
+    let trigger = |time: &String| {
+        format!(
+            "<CalendarTrigger>{repeat}<StartBoundary>{today}T{time}:00</StartBoundary>{days}</CalendarTrigger>"
+        )
     };
     Ok(format!(
         "\u{feff}<?xml version=\"1.0\" encoding=\"UTF-16\"?>
 <Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">
-  <Triggers><CalendarTrigger><StartBoundary>{today}T{time}:00</StartBoundary>{when}</CalendarTrigger></Triggers>
+  <Triggers>{triggers}</Triggers>
   <Principals><Principal id=\"Author\">
     <LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel>
   </Principal></Principals>
@@ -138,43 +339,29 @@ fn task_xml(args: &BackupArgs, time: &str, day: Option<Day>) -> Result<String> {
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <StartWhenAvailable>true</StartWhenAvailable>
+    <WakeToRun>{wake}</WakeToRun>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
   </Settings>
   <Actions Context=\"Author\"><Exec>
     <Command>{exe}</Command>
-    <Arguments>backup --source {source} --keep {keep} --to \"{to}\"{verify}</Arguments>
+    <Arguments>{arguments}</Arguments>
   </Exec></Actions>
 </Task>",
-        today = &now()[..10],
-        source = args.source,
-        keep = args.keep,
+        triggers = when.time.iter().map(trigger).collect::<String>(),
+        wake = when.wake,
+        exe = escape(std::env::current_exe()?.display().to_string()),
+        arguments = escape(command_line(args)?),
     ))
 }
 
-pub fn unschedule(source: char) -> Result<()> {
-    tool("schtasks", &["/Delete", "/F", "/TN", &task_name(source)])
+pub fn unschedule(id: &str) -> Result<()> {
+    tool("schtasks", &["/Delete", "/F", "/TN", &task_name(id)])
 }
 
-/// Time, and the English day name unless it is daily, of the task for a drive.
-pub fn scheduled(source: char) -> Result<Option<(String, Option<String>)>> {
-    let out = Command::new("schtasks")
-        .args(["/Query", "/XML", "/TN", &task_name(source)])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()?;
-    if !out.status.success() {
-        return Ok(None);
-    }
-    Ok(parse_task(&String::from_utf8_lossy(&out.stdout)))
-}
-
-fn parse_task(xml: &str) -> Option<(String, Option<String>)> {
-    let after = |tag: &str| xml.split_once(tag).map(|(_, rest)| rest);
-    let time = after("<StartBoundary>")?.split_once('T')?.1.get(..5)?.to_string();
-    let day = after("<DaysOfWeek>").and_then(|rest| {
-        let day = rest.split_once('<')?.1;
-        Some(day.split_once([' ', '/'])?.0.to_string())
-    });
-    Some((time, day))
+pub fn is_scheduled(id: &str) -> Result<bool> {
+    let mut query = Command::new("schtasks");
+    query.args(["/Query", "/TN", &task_name(id)]).creation_flags(CREATE_NO_WINDOW);
+    Ok(query.output()?.status.success())
 }
 
 fn now() -> String {
@@ -186,13 +373,76 @@ fn now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Day;
+
+    fn args() -> BackupArgs {
+        BackupArgs {
+            to: r"E:\A & B\".into(),
+            source: 'C',
+            folder: vec![],
+            name: None,
+            exclude: vec![],
+            keep: 3,
+            keep_days: None,
+            compact: false,
+            no_verify: false,
+        }
+    }
 
     #[test]
-    fn task_time_and_day_are_read_back() {
-        let args = BackupArgs { to: r"E:\A & B\".into(), source: 'C', keep: 3, no_verify: false };
-        let weekly = task_xml(&args, "20:15", Some(Day::Fri)).unwrap();
-        assert_eq!(parse_task(&weekly), Some(("20:15".into(), Some("Friday".into()))));
-        assert!(weekly.contains(r#"--to "E:\A &amp; B"<"#));
-        assert_eq!(parse_task(&task_xml(&args, "03:00", None).unwrap()), Some(("03:00".into(), None)));
+    fn task_repeats_the_backup() {
+        let mut args = args();
+        let weekly = When { time: vec!["20:15".into()], every: None, day: vec![Day::Fri, Day::Sat], date: None, wake: true };
+        let xml = task_xml(&args, &weekly).unwrap();
+        assert!(xml.contains(r#"backup "--to=E:\A &amp; B" --source=C --keep=3<"#));
+        assert!(xml.contains("T20:15:00</StartBoundary>") && xml.contains("<Friday /><Saturday />"));
+        args.name = Some("My files".into());
+        args.folder = vec![r"D:\a b\".into()];
+        args.exclude = vec!["*.tmp".into(), r"D:\a b\c\".into()];
+        args.keep_days = Some(7);
+        assert_eq!(
+            command_line(&args).unwrap(),
+            r#"backup "--to=E:\A & B" "--name=My files" "--folder=D:\a b" "--exclude=*.tmp" "--exclude=D:\a b\c" --keep-days=7"#
+        );
+    }
+
+    #[test]
+    fn exclusions_hit_only_what_was_named() {
+        let list = |folders: &[&str], pattern: &str| {
+            let args = BackupArgs {
+                folder: folders.iter().map(PathBuf::from).collect(),
+                exclude: vec![pattern.into()],
+                ..args()
+            };
+            exclusions(&args).map(|list| list.lines().last().unwrap().to_string()).ok()
+        };
+        assert_eq!(list(&[], r"c:\Users\*\Temp\*").unwrap(), r#""\Users\*\Temp\*""#);
+        assert_eq!(list(&[], r"\Temp\").unwrap(), r#""\Temp""#);
+        assert_eq!(list(&[r"D:\a\"], r"D:\A\b").unwrap(), r#""\b""#);
+        assert_eq!(list(&[r"D:\a", r"D:\b"], "node_modules").unwrap(), r#""node_modules""#);
+        for (folders, pattern) in [
+            (&[][..], r"D:\Temp"), (&[], "*"), (&[], r"C:\*"), (&[], "C:"), (&[], ""), (&[], r"a\b"),
+            (&[r"D:\a"], r"D:\ab\c"), (&[r"D:\a"], r"D:\a"), (&[r"D:\a", r"D:\b"], r"D:\a\c"),
+        ] {
+            assert_eq!(list(folders, pattern), None, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn folders_keep_their_drive_in_the_backup() {
+        let list = source_list(&[r"D:\a b\".into(), r"C:\c".into()]).unwrap();
+        assert_eq!(list, "\"D:\\a b\" \"\\D\\a b\"\n\"C:\\c\" \"\\C\\c\"\n");
+    }
+
+    #[test]
+    fn old_backups_go_by_number_or_by_age() {
+        let names = ["2026-02-20 10:00:00", "2026-02-27 10:00:00", "other", "2026-03-06 09:00:00"];
+        assert_eq!(expired(&names, 3, None), [1]);
+        assert_eq!(expired(&names, 9, None), []);
+        assert_eq!(expired(&names, 1, Some(7)), [1]); // 7 days old is not older than 7 days
+        assert_eq!(expired(&names, 1, Some(6)), [1, 2]);
+        assert_eq!(expired(&names[..1], 1, Some(1)), []);
+        assert_eq!(day_number("2028-03-01").unwrap() - day_number("2028-02-28").unwrap(), 2);
+        assert_eq!(day_number("2027-01-01").unwrap() - day_number("2026-12-31").unwrap(), 1);
     }
 }

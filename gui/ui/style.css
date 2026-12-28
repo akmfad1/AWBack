@@ -71,13 +71,15 @@ main > section { min-height: 0; }
 .statement { padding: 20px 28px 40px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
 .statement h1 { font-size: clamp(46px, 5.7vw, 84px); line-height: 1.28; }
 #percent { font-size: clamp(110px, 15vw, 210px); font-weight: 900; line-height: 1.1; }
+#plans { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+#plans button { padding: 3px 15px; border-radius: 99px; font-weight: 700; background: var(--wash); transition: background 0.2s; }
+#plans button:not(:disabled):hover { background: var(--line); }
+#plans button[aria-pressed="true"] { background: var(--ink); color: var(--ground); opacity: 1; }
+#plans .quiet { background: none; }
+#timing { color: var(--ink-soft); }
 #detail { font-size: 17px; color: var(--ink-soft); margin-top: 12px; max-width: 58ch; overflow-wrap: anywhere; }
-.plan { font-size: 20px; line-height: 2.3; margin-top: 30px; font-weight: 500; }
-.pick { display: inline-flex; align-items: center; max-width: 330px; padding: 1px 13px; margin-inline: 3px; border-radius: 10px; background: var(--wash); font-weight: 700; border: 0; vertical-align: middle; line-height: 1.9; transition: background 0.2s; }
-.pick:hover { background: var(--line); }
-button.pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plan span { white-space: nowrap; }
-select.pick { appearance: none; text-align: center; cursor: pointer; }
+.plan { font-size: 19px; line-height: 1.9; margin-top: 26px; font-weight: 600; }
+.plan bdi[dir] { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 option { background: var(--sheet); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 30px; }
 .main { background: var(--ink); color: var(--ground); font-weight: 800; font-size: 19px; padding: 11px 34px; border-radius: 14px; transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease); }
@@ -141,7 +143,35 @@ option { background: var(--sheet); }
 .bar .main { margin-inline-start: auto; font-size: 16px; padding: 8px 24px; }
 .empty { padding: 60px 14px; font-size: 18px; color: var(--ink-soft); }
 
-.days { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; border: 0; padding: 0; }
+/* Settings */
+.set { border: 0; padding: 0; margin-top: 26px; max-width: 760px; }
+.set legend { font-size: 19px; font-weight: 800; padding: 0; margin-bottom: 8px; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.choices:not([hidden]) + .choices, #set-when { margin-top: 10px; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; font-weight: 600; }
+.check { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-weight: 600; cursor: pointer; }
+.actions .check { margin-top: 0; }
+.check input { width: 18px; height: 18px; flex: none; }
+.hint { font-size: 14px; color: var(--ink-soft); max-width: 66ch; margin-top: 4px; }
+.time { width: 4.6em; text-align: center; margin-inline-start: 8px; font-weight: 800; }
+textarea.field { width: 100%; resize: vertical; font: 14px/1.7 Consolas, monospace; user-select: text; }
+#folders { list-style: none; padding: 0; margin-top: 10px; }
+#folders li { display: flex; align-items: center; gap: 10px; }
+#folders bdi { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#add-folder, #suggest { margin-inline-start: -16px; margin-top: 6px; }
+#settings .bar .main { margin-inline-start: 0; }
+#settings #remove-plan { margin-inline: -16px auto; }
+
+/* Report */
+#runs { margin-top: 14px; }
+.run { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.run strong { font-weight: 700; }
+.run.failed strong { color: var(--danger); }
+.run p { font: 13px/1.6 Consolas, monospace; overflow-wrap: anywhere; user-select: text; }
+.run dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 4px; }
+.run dt { font-size: 13px; color: var(--ink-soft); }
+.run dd { margin: 0; font-weight: 600; }
+
 .choice { cursor: pointer; }
 .choice input { position: absolute; opacity: 0; }
 .choice span { display: block; padding: 8px 20px; border-radius: 12px; background: var(--wash); font-weight: 700; transition: background 0.2s; }
@@ -149,9 +179,6 @@ option { background: var(--sheet); }
 .choice input:checked + span { background: var(--ink); color: var(--sheet); }
 .choice input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 .choice input:disabled + span { opacity: 0.5; cursor: default; }
-.time { display: flex; align-items: center; gap: 14px; margin-top: 26px; font-size: 20px; font-weight: 700; }
-.time input { width: 4.1em; text-align: center; font-size: 42px; font-weight: 900; line-height: 1.4; padding: 6px 20px; border-radius: 14px; }
-
 #sticks { display: grid; gap: 10px; margin-top: 22px; max-width: 680px; border: 0; padding: 0; }
 #sticks .choice span { padding: 14px 20px; }
 #sticks small { display: block; font-weight: 500; font-size: 14px; }

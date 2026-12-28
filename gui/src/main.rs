@@ -90,24 +90,25 @@ struct Backups {
     connected: bool,
     size: u64,
     backups: Vec<Backup>,
-    /// The last line of the log, if the last run failed.
-    failure: Option<String>,
+    /// End time and outcome of the latest runs, oldest first.
+    runs: Vec<(String, String)>,
+    scheduled: bool,
 }
 
 #[tauri::command(async)]
-fn backups(to: PathBuf, source: char) -> Answer<Backups> {
-    let image = backup::image_path(&to, source).map_err(text)?;
+fn backups(to: PathBuf, id: &str) -> Answer<Backups> {
+    let image = backup::image_path(&to, id).map_err(text)?;
     let connected = to.ancestors().last().is_some_and(Path::exists);
     let size = fs::metadata(&image).map_or(0, |m| m.len());
     let images = if size > 0 { wim::images(&image).map_err(text)? } else { vec![] };
-    let log = fs::read_to_string(to.join("wimback.log")).unwrap_or_default();
-    let last = log.lines().rfind(|line| line.contains(&format!(" {source}: ")));
+    let mut runs = backup::runs(&to, id);
     Ok(Backups {
         image,
         connected,
         size,
         backups: images.into_iter().map(|i| Backup { index: i.index, name: i.name, bytes: i.bytes }).collect(),
-        failure: last.filter(|line| line.contains(": FAILED: ")).map(String::from),
+        runs: runs.split_off(runs.len().saturating_sub(100)),
+        scheduled: backup::is_scheduled(id).map_err(text)?,
     })
 }
 
@@ -133,34 +134,80 @@ fn files(app: State<App>, image: PathBuf, index: u32, folder: &str, search: &str
     Ok(found.map(|e| File { path: e.path, dir: e.dir, size: e.size, modified: e.modified }).collect())
 }
 
-#[derive(Serialize)]
-struct Schedule {
-    time: String,
-    /// English day name; none if daily.
-    day: Option<String>,
-}
-
-#[tauri::command(async)]
-fn schedule(source: char) -> Answer<Option<Schedule>> {
-    let task = backup::scheduled(source).map_err(text)?;
-    Ok(task.map(|(time, day)| Schedule { time, day }))
-}
-
 #[tauri::command]
 fn show_folder(path: PathBuf) -> Answer<()> {
     Command::new("explorer").arg(path).spawn().map(drop).map_err(text)
 }
 
+/// Turns the computer off in a minute, or calls that off.
+#[tauri::command]
+fn shutdown(on: bool) -> Answer<()> {
+    let args: &[&str] = if on { &["/s", "/t", "60"] } else { &["/a"] };
+    Command::new("shutdown").args(args).creation_flags(CREATE_NO_WINDOW).spawn().map(drop).map_err(text)
+}
+
+/// One backup the user has set up.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Plan {
+    /// Drive letter, or the name of a backup of folders.
+    id: String,
+    folders: Vec<PathBuf>,
+    to: PathBuf,
+    exclude: Vec<String>,
+    keep: u32,
+    /// `keep` counts days, not backups.
+    keep_days: bool,
+    compact: bool,
+    verify: bool,
+    times: Vec<String>,
+    every: Option<u32>,
+    days: Vec<String>,
+    date: Option<u32>,
+    wake: bool,
+}
+
+impl Plan {
+    fn id_arg(&self) -> String {
+        format!("--{}={}", if self.folders.is_empty() { "source" } else { "name" }, self.id)
+    }
+
+    fn args(&self, command: &str) -> Vec<OsString> {
+        let path = |option: &str, path: &Path| {
+            let mut arg = OsString::from(option);
+            arg.push(path);
+            arg
+        };
+        let mut list = vec![command.into(), self.id_arg().into(), path("--to=", &self.to)];
+        list.extend(self.folders.iter().map(|folder| path("--folder=", folder)));
+        list.extend(self.exclude.iter().map(|pattern| format!("--exclude={pattern}").into()));
+        list.push(format!("--{}={}", if self.keep_days { "keep-days" } else { "keep" }, self.keep).into());
+        list.extend(self.compact.then(|| "--compact".into()));
+        list.extend((!self.verify).then(|| "--no-verify".into()));
+        list
+    }
+
+    fn schedule_args(&self) -> Vec<OsString> {
+        let mut list = self.args("schedule");
+        list.extend(self.times.iter().map(|time| format!("--time={time}").into()));
+        list.extend(self.every.map(|hours| format!("--every={hours}").into()));
+        list.extend(self.days.iter().map(|day| format!("--day={day}").into()));
+        list.extend(self.date.map(|date| format!("--date={date}").into()));
+        list.extend(self.wake.then(|| "--wake".into()));
+        list
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Job {
-    Backup { to: PathBuf, source: char, keep: u32 },
+    Backup { plan: Plan },
     Verify { image: PathBuf },
     Compact { image: PathBuf },
     Delete { image: PathBuf, index: u32 },
     Extract { image: PathBuf, index: u32, to: PathBuf, paths: Vec<String> },
-    Schedule { to: PathBuf, source: char, keep: u32, time: String, day: Option<String> },
-    Unschedule { source: char },
+    Schedule { plan: Plan },
+    Unschedule { plan: Plan },
     /// Model and size are what the user saw, to be sure that the number still means the same disk.
     Usb { disk: u32, model: String, size: u64 },
 }
@@ -173,9 +220,7 @@ impl Job {
         }
         let mut answer = String::new();
         let list = match self {
-            Job::Backup { to, source, keep } => {
-                args(&[&"backup", &"--to", to, &"--source", &source.to_string(), &"--keep", &keep.to_string()])
-            }
+            Job::Backup { plan } => plan.args("backup"),
             Job::Verify { image } => args(&[&"verify", image]),
             Job::Compact { image } => args(&[&"compact", image]),
             Job::Delete { image, index } => args(&[&"delete", image, &"--index", &index.to_string()]),
@@ -184,16 +229,8 @@ impl Job {
                 list.extend(paths.iter().map(OsString::from));
                 list
             }
-            Job::Schedule { to, source, keep, time, day } => {
-                let (source, keep) = (source.to_string(), keep.to_string());
-                let mut list =
-                    args(&[&"schedule", &"--to", to, &"--source", &source, &"--keep", &keep, &"--time", time]);
-                if let Some(day) = day {
-                    list.extend(args(&[&"--day", day]));
-                }
-                list
-            }
-            Job::Unschedule { source } => args(&[&"unschedule", &"--source", &source.to_string()]),
+            Job::Schedule { plan } => plan.schedule_args(),
+            Job::Unschedule { plan } => args(&[&"unschedule", &plan.id_arg()]),
             Job::Usb { disk, model, size } => {
                 let now = disk::find_disk(*disk).map_err(text)?;
                 if now.model != *model || now.size != *size {
@@ -234,9 +271,9 @@ fn start(handle: AppHandle, app: State<App>, job: Job) -> Answer<()> {
     std::thread::spawn(move || {
         let error = follow(&handle, output);
         let ok = child.wait().is_ok_and(|status| status.success());
-        if let Job::Backup { to, source, .. } = &job
+        if let Job::Backup { plan } = &job
             && !ok
-            && let Ok(image) = backup::image_path(to, *source)
+            && let Ok(image) = backup::image_path(&plan.to, &plan.id)
         {
             // What is left of a first backup that did not finish.
             let _ = fs::remove_file(image.with_extension("wim.partial"));
@@ -291,7 +328,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
-            drives, backups, files, schedule, show_folder, start, cancel
+            drives, backups, files, show_folder, shutdown, start, cancel
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event

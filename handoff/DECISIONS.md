@@ -28,3 +28,24 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 ### D-006 · 2026-12-27 · Scheduled task is made from XML
 - decision: schtasks /XML with StartWhenAvailable, no battery limits, no time limit
 - why: plain schtasks options skip a run missed while the PC was off, stop on battery and limit the command line to 261 characters
+
+### D-007 · 2026-12-28 · Backups of folders are WIM images made with --source-list
+- decision: backup --name N --folder P...; image <PC>-N.wim, D:\a is stored as \D\a; restore refuses it (description starts with 'Folders of'), extract is the way back
+- why: the user's daily Acronis job backs up folders, not a drive; same format and tools as drive backups
+- rejected: capturing the whole drive with exclusions (reads everything)
+- tags: folders
+
+### D-008 · 2026-12-28 · Path exclusions only with one root
+- decision: with several folders --exclude takes names only; paths are refused
+- why: wimlib applies one list to every source, relative to that source, so \Temp of one folder would silently drop \Temp of another
+- tags: exclude
+
+### D-009 · 2026-12-28 · The window keeps its backups in localStorage; tasks carry the full command line
+- decision: plans live in localStorage.plans; saving a plan registers its task again, so both agree; the home page says so if they differ. No config file for the CLI
+- why: least code, a task works without the window
+- tags: gui, schedule
+
+### D-010 · 2026-12-28 · Acronis features left out
+- not done: incremental/differential (every version is full, data stored once, see D-002), size limit, password (WIM has none; use BitLocker on the backup disk), splitting, second copy, pre/post commands, notifications, event/nonstop/locked-only schedules, mobile, cloud
+- why: not needed for the user's jobs so far; add on request
+- tags: acronis

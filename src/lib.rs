@@ -24,23 +24,21 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Back up a running drive (administrator)
+    /// Back up a running drive, or some folders (administrator)
     Backup(BackupArgs),
     /// Run `backup` on a schedule with Task Scheduler (administrator)
     Schedule {
         #[command(flatten)]
         backup: BackupArgs,
-        /// Start time, HH:MM
-        #[arg(long, value_parser = parse_time)]
-        time: String,
-        /// Day of the week; every day if omitted
-        #[arg(long)]
-        day: Option<Day>,
+        #[command(flatten)]
+        when: When,
     },
-    /// Remove the schedule of a drive (administrator)
+    /// Remove the schedule of a drive or of a backup of folders (administrator)
     Unschedule {
-        #[arg(long, default_value = "C", value_parser = parse_letter)]
+        #[arg(long, default_value = "C", value_parser = parse_letter, conflicts_with = "name")]
         source: char,
+        #[arg(long)]
+        name: Option<String>,
     },
     /// List the backups in an image file
     List { image: PathBuf },
@@ -86,14 +84,64 @@ pub struct BackupArgs {
     #[arg(long)]
     to: PathBuf,
     /// Drive to back up
-    #[arg(long, default_value = "C", value_parser = parse_letter)]
+    #[arg(long, default_value = "C", value_parser = parse_letter, conflicts_with = "folder")]
     source: char,
+    /// Back up this folder instead of a whole drive; repeat it for more folders
+    #[arg(long, requires = "name")]
+    folder: Vec<PathBuf>,
+    /// Name for a backup of folders
+    #[arg(long, requires = "folder", value_parser = parse_name)]
+    name: Option<String>,
+    /// Leave out files and folders: a name such as *.tmp, or a path such as C:\Users\*\Downloads; repeatable
+    #[arg(long)]
+    exclude: Vec<String>,
     /// Number of backups to keep
-    #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..))]
+    #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..), conflicts_with = "keep_days")]
     keep: u32,
+    /// Keep the backups of the last so many days instead of a number of backups
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    keep_days: Option<u32>,
+    /// Free the space of removed backups at once; rewrites the image file
+    #[arg(long)]
+    compact: bool,
     /// Do not check the image file after the backup
     #[arg(long)]
     no_verify: bool,
+}
+
+impl BackupArgs {
+    /// Names the image file and the task: the drive letter, or the name of a backup of folders.
+    fn id(&self) -> String {
+        self.name.clone().unwrap_or(self.source.to_string())
+    }
+}
+
+#[derive(Args)]
+pub struct When {
+    /// Start time, HH:MM; repeat it for more runs a day
+    #[arg(long, required = true, value_parser = parse_time)]
+    time: Vec<String>,
+    /// Run again every so many hours after the start time
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=12))]
+    every: Option<u32>,
+    /// Day of the week, repeatable; every day if omitted
+    #[arg(long)]
+    day: Vec<Day>,
+    /// Day of the month instead of days of the week
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=28), conflicts_with = "day")]
+    date: Option<u32>,
+    /// Wake the computer from sleep
+    #[arg(long)]
+    wake: bool,
+}
+
+/// At least two characters, to differ from drive letters, and usable as a file name.
+fn parse_name(s: &str) -> Result<String, String> {
+    let bad = |c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c);
+    if s.chars().count() < 2 || s.contains(bad) || s.trim() != s || s.ends_with('.') {
+        return Err(r#"expected a name of 2 or more characters without <>:"/\|?*"#.into());
+    }
+    Ok(s.into())
 }
 
 pub fn parse_letter(s: &str) -> Result<char, String> {
@@ -210,13 +258,13 @@ pub fn run() -> Result<()> {
     unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
     match command {
         Cmd::Backup(args) => backup::backup(&args),
-        Cmd::Schedule { backup, time, day } => backup::schedule(&backup, &time, day),
-        Cmd::Unschedule { source } => backup::unschedule(source),
+        Cmd::Schedule { backup, when } => backup::schedule(&backup, &when),
+        Cmd::Unschedule { source, name } => backup::unschedule(&name.unwrap_or(source.to_string())),
         Cmd::List { image } => list(&image),
-        Cmd::Verify { image } => wim::run(&[OsStr::new("verify"), image.as_os_str()]),
+        Cmd::Verify { image } => wim::verify(&image),
         Cmd::Extract { image, index, to, paths } => wim::extract(&image, index, &to, &paths),
         Cmd::Delete { image, index } => wim::delete(&image, index),
-        Cmd::Compact { image } => wim::run(&[OsStr::new("optimize"), image.as_os_str()]),
+        Cmd::Compact { image } => wim::compact(&image),
         Cmd::Disks => {
             print_disks();
             Ok(())

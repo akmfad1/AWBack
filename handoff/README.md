@@ -22,6 +22,7 @@ the WinPE console cannot show Persian. Modules: `lib` (CLI), `backup`, `restore`
   (`.cargo/config.toml`); WinPE needs that.
 - Unit test: `cargo test --lib`
 - GUI without administrator: debug build, copied next to `wimback.exe` and `wimlib` (see "Driving the GUI in a test" in NOTES).
+- Folders, exclusions, retention, schedule: `test\e2e-folders.ps1 -Work <folder>`, elevated, about 40 s; works inside the Claude app.
 - End to end: `test\e2e.ps1 -Work <folder>`, in a normal elevated window, on its own VHDs only (see N-001).
   `-Bootable` uses a full WinPE tree and keeps the disks for a VM boot test (about 8 minutes, 11 GB; see N-002).
 - Run: `dist\wimback.exe --help`; `usb` needs the ADK WinPE add-on (installed on this PC).

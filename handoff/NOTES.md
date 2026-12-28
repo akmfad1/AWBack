@@ -26,3 +26,7 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - set WEBVIEW2_USER_DATA_FOLDER to a temp folder and WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333, then use CDP from node
 - use a made-up image named <COMPUTERNAME>-C.wim. Never send a usb job to a real disk number
 - tags: gui, test
+
+### N-006 · 2026-12-28 · GUI test over CDP: wait for the real page
+- connect to the target whose url contains tauri.localhost and wait until #headline is filled; the first about:blank target is replaced and commands to it never answer
+- tags: gui, test

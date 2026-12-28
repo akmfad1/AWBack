@@ -1,3 +1,4 @@
+use crate::backup::FOLDERS;
 use crate::disk::{self, Disk, Volume, diskpart, gb};
 use crate::{ask, confirm_erase, drive_of, parse_letter, system_letter, tool, wim};
 use anyhow::{Context, Result, anyhow, bail};
@@ -51,6 +52,9 @@ pub fn restore(args: RestoreArgs) -> Result<()> {
         }
     };
     let image = images.iter().find(|i| i.index == index).context("there is no backup with that number")?;
+    if image.description.starts_with(FOLDERS) {
+        bail!("this is a backup of folders, not of a drive; copy its files with `extract`");
+    }
     let is_windows = wim::contains(&path, index, &SYSTEM_HIVE.replace('\\', "/"))?;
 
     let target = match (args.partition, args.disk) {
@@ -62,7 +66,7 @@ pub fn restore(args: RestoreArgs) -> Result<()> {
 
     if !args.no_verify {
         println!("Checking the image file before anything is erased...");
-        wim::run(&[OsStr::new("verify"), path.as_os_str()])?;
+        wim::verify(&path)?;
     }
 
     println!("\nRestore: {} ({})", image.name, image.description);

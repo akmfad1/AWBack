@@ -21,7 +21,8 @@
     <nav>
       <button data-page="home">خانه</button>
       <button data-page="browse">فایل‌ها</button>
-      <button data-page="schedule">زمان‌بندی</button>
+      <button data-page="report">گزارش</button>
+      <button data-page="settings">تنظیمات</button>
       <button data-page="usb">فلش نجات</button>
     </nav>
     <div id="strip" hidden></div>
@@ -35,15 +36,13 @@
   <main>
     <section id="home">
       <div class="statement">
+        <div id="plans" role="group" aria-label="پشتیبان‌ها"></div>
         <div id="percent" hidden></div>
         <h1 id="headline">در حال خواندن…</h1>
         <p id="detail"></p>
         <div id="idle">
-          <p class="plan">
-            از درایو <select id="source" class="pick" dir="ltr" aria-label="درایوی که ذخیره می‌شود"></select>
-            در <button id="to" class="pick"><span></span></button>
-            <span>با نگه‌داشتن <select id="keep" class="pick" aria-label="تعداد نسخه‌ها"></select> نسخه آخر</span>
-          </p>
+          <p class="plan"></p>
+          <p id="timing"></p>
           <div class="actions">
             <button id="backup" class="main">پشتیبان بگیر</button>
             <button id="verify" class="quiet">بررسی سلامت فایل</button>
@@ -52,6 +51,7 @@
         </div>
         <div id="busy" class="actions" hidden>
           <button id="cancel" class="main">لغو</button>
+          <label class="check"><input type="checkbox" id="shutdown">پس از پایان، رایانه خاموش شود</label>
         </div>
       </div>
       <ol id="layers" aria-label="نسخه‌های پشتیبان"></ol>
@@ -72,16 +72,67 @@
       </div>
     </section>
 
-    <section id="schedule" class="sheet" hidden>
+    <section id="report" class="sheet" hidden>
+      <h2>گزارش اجراها</h2>
+      <div id="runs" class="scroll"></div>
+    </section>
+
+    <section id="settings" class="sheet" hidden>
+      <h2></h2>
       <div class="scroll">
-        <h2 id="scheduled"></h2>
-        <p class="lead">وقتی وارد ویندوز هستید، پشتیبان خودش گرفته می‌شود. اگر رایانه سر ساعت خاموش باشد، پس از روشن شدن انجام می‌شود.</p>
-        <fieldset id="days" class="days"></fieldset>
-        <label class="time">ساعت <input id="time" class="field" type="text" inputmode="numeric" maxlength="5" dir="ltr" size="5" value="20:00"></label>
-        <div class="actions">
-          <button id="save-schedule" class="main">ذخیره زمان‌بندی</button>
-          <button id="remove-schedule" class="quiet">خاموش کردن</button>
-        </div>
+        <fieldset id="set-kind" class="set">
+          <legend>از چه چیزی</legend>
+          <div class="choices"></div>
+          <label id="set-drive" class="line">درایو <select class="field" dir="ltr"></select></label>
+          <div id="set-folders">
+            <label class="line">نام این پشتیبان <input id="set-name" class="field" maxlength="40" autocomplete="off" placeholder="مثلاً MySource"></label>
+            <ul id="folders"></ul>
+            <button id="add-folder" class="quiet">افزودن پوشه…</button>
+          </div>
+        </fieldset>
+        <fieldset class="set">
+          <legend>در کجا</legend>
+          <button id="set-to" class="field"><span></span></button>
+        </fieldset>
+        <fieldset class="set">
+          <legend>چه وقت</legend>
+          <div id="set-repeat" class="choices"></div>
+          <div id="set-when">
+            <div id="set-days" class="choices"></div>
+            <label id="set-date" class="line">روز <select class="field"></select> هر ماه میلادی</label>
+            <div class="line">
+              <select id="set-pace" class="field" aria-label="تعداد اجرا در روز"></select>
+              <label>ساعت <input id="time-1" class="field time" inputmode="numeric" maxlength="5" dir="ltr"></label>
+              <label>و ساعت <input id="time-2" class="field time" inputmode="numeric" maxlength="5" dir="ltr"></label>
+            </div>
+            <label class="check"><input type="checkbox" id="set-wake">اگر رایانه در حالت خواب بود، بیدارش کن</label>
+            <p class="hint">پشتیبان وقتی گرفته می‌شود که وارد ویندوز شده باشید. اگر رایانه سر ساعت خاموش باشد، پس از روشن شدن انجام می‌شود.</p>
+          </div>
+        </fieldset>
+        <fieldset class="set">
+          <legend>چه مدت بماند</legend>
+          <div class="line">
+            <select id="set-keep" class="field" aria-label="تعداد"></select>
+            <select id="set-unit" class="field" aria-label="بر اساس">
+              <option value="">نسخه آخر بماند</option>
+              <option value="1">روز آخر بماند</option>
+            </select>
+          </div>
+          <label class="check"><input type="checkbox" id="set-compact">فضای نسخه‌های کهنه همان وقت آزاد شود</label>
+          <p class="hint">فایل پشتیبان از نو نوشته می‌شود و موقتاً به‌اندازه خودش جای خالی می‌خواهد. برای پشتیبان چندصد گیگابایتی خاموش بماند.</p>
+          <label class="check"><input type="checkbox" id="set-verify">سلامت فایل پس از هر پشتیبان بررسی شود</label>
+        </fieldset>
+        <fieldset class="set">
+          <legend>چه چیزی ذخیره نشود</legend>
+          <textarea id="set-exclude" class="field" dir="ltr" rows="5" spellcheck="false" aria-label="فایل‌ها و پوشه‌هایی که ذخیره نمی‌شوند"></textarea>
+          <p class="hint"></p>
+          <button id="suggest" class="quiet">افزودن موارد پیشنهادی</button>
+        </fieldset>
+      </div>
+      <div class="bar">
+        <button id="remove-plan" class="quiet">برداشتن این پشتیبان از فهرست</button>
+        <button id="drop-draft" class="quiet">انصراف</button>
+        <button id="save-plan" class="main">ذخیره</button>
       </div>
     </section>
 
