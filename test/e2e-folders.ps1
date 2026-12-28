@@ -17,6 +17,18 @@ function Invoke-Exe([string[]]$a, [string]$answer = 'no') {
 }
 $vhd = Join-Path $Work 'src.vhd'
 $task = 'wimback WbTest'
+$pcLog = "$env:ProgramData\wimback\wimback.log"
+Add-Type -Namespace Wb -Name Win -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+'@
+# The message about a failed backup; closes it so that the next check starts without one.
+function Test-Message {
+    Start-Sleep 2
+    $h = [Wb.Win]::FindWindowW('#32770', 'wimback')
+    if ($h -ne [IntPtr]::Zero) { [Wb.Win]::PostMessageW($h, 0x10, 0, 0) | Out-Null; return $true }
+    return $false
+}
 try {
     "create vdisk file=`"$vhd`" maximum=600 type=fixed`nselect vdisk file=`"$vhd`"`nattach vdisk" | Out-File "$Work\dp.txt" -Encoding ascii
     diskpart /s "$Work\dp.txt" | Out-Null
@@ -56,6 +68,28 @@ try {
     $last = Get-Content "$bak\wimback.log" -Encoding utf8 | Select-Object -Index 1
     Assert-That 'log has the numbers' ($last -match 'WbTest: OK, \d+ s, data \d+, added \d+, freed \d{8,}$')
 
+    # Three more 20 MB files, of which only two fit under the limit; the second backup has the data of the first.
+    $first = (& $exe list $wim | Select-Object -First 1) -replace '^\s*1\s+(\S+ \S+).*', '$1'
+    foreach ($seed in 3, 4) {
+        Start-Sleep 1 # a backup is named after its second
+        (New-Object Random $seed).NextBytes($data); [IO.File]::WriteAllBytes("${s}:\b\big.bin", $data)
+        Invoke-Exe (@('backup') + $plan + '--keep=9', '--keep-first', $(if ($seed -eq 4) { '--max-size=45' }) | Where-Object { $_ })
+    }
+    $size3 = (Get-Item $wim).Length
+    Assert-That "file is kept under the limit ($size3)" ($code -eq 0 -and $size3 -le 45MB -and $size3 -gt 35MB)
+    Invoke-Exe @('list', $wim); Assert-That 'the first and the newest backup are left' (($out -split "`n").Count -eq 2 -and $out -match [regex]::Escape($first))
+    Start-Sleep 1
+    Invoke-Exe (@('backup') + $plan + '--keep=9', '--max-size=1')
+    Invoke-Exe @('list', $wim); Assert-That 'the newest backup stays over the limit' (($out -split "`n").Count -eq 1)
+
+    $gone = [char[]](90..68) | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+    $noDisk = 'backup', "--to=${gone}:\x", '--name=WbTest', "--folder=${s}:\b"
+    Invoke-Exe ($noDisk + '--notify')
+    Assert-That 'a missing backup disk is in the log of this computer' ($code -ne 0 -and (Get-Content $pcLog -Encoding utf8 | Select-Object -Last 1) -match "WbTest: FAILED: drive ${gone}: was not found$")
+    Assert-That 'a message is shown' (Test-Message)
+    Invoke-Exe ($noDisk + '--notify')
+    Assert-That 'one message a day is enough' (-not (Test-Message))
+
     Invoke-Exe @('backup', "--to=${s}:\b\x", '--name=WbTest', "--folder=${s}:\b"); Assert-That 'refuses a destination inside a source folder' ($code -ne 0 -and -not (Test-Path "${s}:\b\x"))
     Invoke-Exe (@('backup') + $plan + "--exclude=${s}:\b\Temp"); Assert-That 'refuses a path with several folders' ($code -ne 0)
     Invoke-Exe @('backup', "--to=$bak", '--name=WbTest', "--folder=${s}:\gone"); Assert-That 'refuses a missing folder' ($code -ne 0)
@@ -78,5 +112,9 @@ try {
 finally {
     Dismount-DiskImage $vhd -ErrorAction SilentlyContinue | Out-Null
     Remove-Item $vhd -ErrorAction SilentlyContinue
+    if ($s -and (Test-Path $pcLog)) {
+        $lines = @(Get-Content $pcLog -Encoding utf8 | Where-Object { $_ -notmatch "^\S+ \S+ (WbTest|$s): " })
+        [IO.File]::WriteAllLines($pcLog, $lines)
+    }
     Write-Log "DONE failed=$failed"
 }

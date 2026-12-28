@@ -49,3 +49,14 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - not done: incremental/differential (every version is full, data stored once, see D-002), size limit, password (WIM has none; use BitLocker on the backup disk), splitting, second copy, pre/post commands, notifications, event/nonstop/locked-only schedules, mobile, cloud
 - why: not needed for the user's jobs so far; add on request
 - tags: acronis
+
+### D-011 · 2026-12-28 · Failure message through WTSSendMessage, once a day
+- decision: scheduled runs carry --notify; WTSSendMessageW without waiting; skipped if the last run of the backup failed on the same day
+- why: a MessageBox keeps the task running, and Task Scheduler then skips the next runs; an hourly schedule without its disk would pile up messages
+- rejected: toast (needs an app id and a shortcut)
+- tags: notify, schedule
+
+### D-012 · 2026-12-28 · Size limit frees space before it removes backups
+- decision: while over --max-size: compact, then remove the oldest, repeat; stops if compact fails; the newest (and the first with --keep-first) stay
+- why: if there is no room for the rewrite, removing backups would lose versions on each run without making the file smaller
+- tags: retention

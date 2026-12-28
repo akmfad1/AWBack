@@ -8,7 +8,7 @@ const LATE_AFTER_DAYS = 7;
 const ERASE_WORD = "پاک شود";
 
 const DRIVE_PLAN = {
-  drive: true, id: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, compact: false, verify: true,
+  drive: true, id: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, keepFirst: false, maxGb: null, compact: false, verify: true,
   repeat: "", times: ["20:00"], every: null, days: [], date: null, wake: true, last: "",
 };
 const FOLDER_PLAN = { ...DRIVE_PLAN, drive: false, id: "", keep: 7, keepDays: true, compact: true };
@@ -86,6 +86,7 @@ const ERRORS = [
   [/Windows PE add-on/, "اول «Windows PE add-on for the Windows ADK» را از سایت مایکروسافت نصب کنید."],
   [/already exists; choose another/, "فایلی با همین نام در آن پوشه هست. پوشه دیگری انتخاب کنید؛ چیزی رونویسی نشد."],
   [/chosen from two folders/, "دو مورد هم‌نام از دو پوشه انتخاب شده است. هر کدام را جدا به پوشه خودش برگردانید."],
+  [/drive \w: was not found/, "دیسک پشتیبان یا درایو پوشه‌ها وصل نیست."],
   [/in a folder being backed up/, "پوشه مقصد داخل یکی از همان پوشه‌هاست. جای دیگری انتخاب کنید."],
   [/the folder .* was not found/, "یکی از پوشه‌ها دیگر سر جایش نیست."],
   [/takes only names/, "وقتی چند پوشه دارید، در بخش «چه چیزی ذخیره نشود» فقط نام بنویسید، مثل node_modules یا \u2066*.tmp\u2069، نه مسیر."],
@@ -195,7 +196,7 @@ function renderPlan() {
   const sentence = document.querySelector(".plan");
   sentence.hidden = !plan.to;
   sentence.replaceChildren("از ", what, " در ", element("bdi", { textContent: plan.to, title: plan.to, dir: "ltr" }),
-    `، با نگه‌داشتن ${number.format(plan.keep)} ${plan.keepDays ? "روز" : "نسخه"} آخر`);
+    `، با نگه‌داشتن ${number.format(plan.keep)} ${plan.keepDays ? "روز" : "نسخه"} آخر${plan.maxGb ? ` و سقف ${number.format(plan.maxGb)} گیگابایت` : ""}`);
   // Windows keeps the schedule itself, so the two can differ.
   const same = !state || state.broken || state.scheduled === !!plan.repeat;
   $("timing").hidden = !plan.to;
@@ -480,7 +481,7 @@ function renderReport() {
     }
     return row;
   });
-  if (!rows.length) rows.push(element("p", { className: "empty", textContent: "هنوز اجرایی ثبت نشده، یا دیسک پشتیبان وصل نیست." }));
+  if (!rows.length) rows.push(element("p", { className: "empty", textContent: "هنوز اجرایی ثبت نشده است." }));
   $("runs").replaceChildren(...rows);
 }
 
@@ -563,6 +564,8 @@ function renderSettings() {
 
   options($("set-keep"), [1, 2, 3, 4, 5, 7, 10, 14, 30, 60, 90].map((n) => [n, number.format(n)]), draft.keep);
   $("set-unit").value = draft.keepDays ? "1" : "";
+  $("set-first").checked = !!draft.keepFirst;
+  $("set-max").value = draft.maxGb ?? "";
   $("set-compact").checked = draft.compact;
   $("set-verify").checked = draft.verify;
 
@@ -577,7 +580,7 @@ function renderSettings() {
 const driveLetters = () => drives.volumes.filter((v) => v.fs === "NTFS").map((v) => v.letter);
 
 function suggested() {
-  if (!draft.drive) return ["*.tmp", "node_modules", "__pycache__"];
+  if (!draft.drive) return ["*.tmp", "~$*", "desktop.ini", "Thumbs.db", "node_modules", "__pycache__"];
   const local = `${draft.id}:\\Users\\*\\AppData\\Local`;
   return ["*.tmp", `${local}\\Temp\\*`, `${local}\\Microsoft\\Windows\\INetCache\\*`, `${local}\\Google\\Chrome\\User Data\\*\\Cache`,
     `${local}\\Microsoft\\Edge\\User Data\\*\\Cache`, `${local}\\Mozilla\\Firefox\\Profiles\\*\\cache2`];
@@ -594,6 +597,7 @@ function problemOf(p) {
   if (p.isNew && plans.some((other) => other.id.toLowerCase() === p.id.toLowerCase())) return `پشتیبانی به نام ${planName(p)} از قبل هست.`;
   if (!p.drive && !p.folders.length) return "دست‌کم یک پوشه اضافه کنید.";
   if (!p.to) return "جای ذخیره پشتیبان را انتخاب کنید.";
+  if (p.maxGb != null && !(Number.isInteger(p.maxGb) && p.maxGb > 0)) return "سقف حجم را با یک عدد مثل ۵۰ بنویسید، یا خالی بگذارید.";
   if (p.repeat === "week" && !p.days.length) return "دست‌کم یک روز هفته را انتخاب کنید.";
   if (p.repeat && !p.times.every(timeIn)) return "ساعت را مثل 20:30 بنویسید.";
   return null;
@@ -657,6 +661,8 @@ $("time-2").oninput = () => (draft.times[1] = $("time-2").value);
 $("set-wake").onchange = () => (draft.wake = $("set-wake").checked);
 $("set-keep").onchange = () => (draft.keep = Number($("set-keep").value));
 $("set-unit").onchange = () => (draft.keepDays = !!$("set-unit").value);
+$("set-first").onchange = () => (draft.keepFirst = $("set-first").checked);
+$("set-max").oninput = () => (draft.maxGb = $("set-max").value.trim() ? Number(latinDigits($("set-max").value)) : null);
 $("set-compact").onchange = () => (draft.compact = $("set-compact").checked);
 $("set-verify").onchange = () => (draft.verify = $("set-verify").checked);
 $("set-exclude").oninput = () => (draft.exclude = $("set-exclude").value.split("\n").map((line) => line.trim()).filter(Boolean));

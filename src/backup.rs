@@ -1,13 +1,17 @@
 use crate::{BackupArgs, When, disk, drive_of, tool, wim};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, bail};
 use std::ffi::OsString;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf, absolute};
 use std::process::Command;
 use std::time::Instant;
+use windows_sys::Win32::System::RemoteDesktop::{
+    WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSendMessageW,
+};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_RIGHT, MB_RTLREADING};
 
 /// Fast LZX: close to the size of the default level in much less time.
 const COMPRESS: &str = "--compress=LZX:20";
@@ -28,24 +32,80 @@ const NEVER_NEEDED: &str = r"
 ";
 
 pub fn backup(args: &BackupArgs) -> Result<()> {
-    check(args)?;
-    std::fs::create_dir_all(&args.to)?;
-    let result = create(args);
+    let result = check(args).and_then(|_| {
+        std::fs::create_dir_all(&args.to)?;
+        create(args)
+    });
     let line = match &result {
         Ok(summary) => format!("OK, {summary}"),
         Err(e) => format!("FAILED: {e:#}").replace(['\r', '\n'], " "),
     };
-    // Scheduled runs have no window to read, so the outcome is also kept next to the image.
-    let mut log = std::fs::File::options().create(true).append(true).open(args.to.join(LOG))?;
-    writeln!(log, "{} {}: {line}", now(), args.id())?;
-    result.map(drop)
+    let now = now();
+    let told_today = runs(&args.id()).last().is_some_and(|(time, outcome)| time[..10] == now[..10] && failed(outcome));
+    // Scheduled runs have no window to read. The log is on this computer because the backup disk may be
+    // what is missing, and also next to the image for the day this computer is gone.
+    let log = |folder: &Path| -> Result<()> {
+        let mut log = std::fs::File::options().create(true).append(true).open(folder.join(LOG))?;
+        Ok(writeln!(log, "{now} {}: {line}", args.id())?)
+    };
+    let _ = log(&args.to);
+    let here = log_folder();
+    let logged = std::fs::create_dir_all(&here).map_err(Error::from).and_then(|_| log(&here));
+    if args.notify
+        && !told_today
+        && let Err(e) = &result
+    {
+        tell(args, e);
+    }
+    result?;
+    logged.context("the backup is good, but the log was not written")
 }
 
 const LOG: &str = "wimback.log";
 
+fn log_folder() -> PathBuf {
+    PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join("wimback")
+}
+
+fn failed(outcome: &str) -> bool {
+    outcome.starts_with("FAILED")
+}
+
+/// False if the drive or share is not connected.
+pub fn connected(to: &Path) -> bool {
+    to.ancestors().last().is_some_and(Path::exists)
+}
+
+/// Shows a failure on the desktop. It does not wait for an answer: a task that is still running
+/// would keep the next backup from starting.
+fn tell(args: &BackupArgs, error: &Error) {
+    let reason = if connected(&args.to) { format!("{error:#}") } else { "دیسک پشتیبان وصل نیست.".into() };
+    let text = format!("پشتیبان «{}» گرفته نشد.\n\n{reason}\n\nبرای تلاش دوباره wimback را باز کنید.", args.id());
+    let (title, text) = (disk::wide("wimback"), disk::wide(&text));
+    let bytes = |s: &[u16]| (s.len() * 2) as u32;
+    let mut answer = 0;
+    let shown = unsafe {
+        WTSSendMessageW(
+            WTS_CURRENT_SERVER_HANDLE,
+            WTS_CURRENT_SESSION,
+            title.as_ptr(),
+            bytes(&title),
+            text.as_ptr(),
+            bytes(&text),
+            MB_ICONERROR | MB_RIGHT | MB_RTLREADING,
+            0,
+            &mut answer,
+            0,
+        )
+    };
+    if shown == 0 {
+        println!("WARNING: the message was not shown: {}", std::io::Error::last_os_error());
+    }
+}
+
 /// End time and outcome of the runs of one backup, oldest first.
-pub fn runs(to: &Path, id: &str) -> Vec<(String, String)> {
-    let log = std::fs::read_to_string(to.join(LOG)).unwrap_or_default();
+pub fn runs(id: &str) -> Vec<(String, String)> {
+    let log = std::fs::read_to_string(log_folder().join(LOG)).unwrap_or_default();
     let run = |line: &str| {
         let outcome = line.get(20..)?.strip_prefix(id)?.strip_prefix(": ")?;
         Some((line[..19].to_string(), outcome.to_string()))
@@ -116,15 +176,32 @@ fn create(args: &BackupArgs) -> Result<String> {
     // Old backups go only after the new one is known to be good.
     let images = wim::images(&image)?;
     let names: Vec<&str> = images.iter().map(|i| i.name.as_str()).collect();
-    let old = expired(&names, args.keep, args.keep_days);
+    let old = expired(&names, args);
     for &index in old.iter().rev() {
         wim::delete(&image, index)?;
     }
-    if args.compact
-        && !old.is_empty()
-        && let Err(e) = wim::compact(&image)
-    {
-        println!("WARNING: the backup is good, but the space of removed backups was not freed: {e:#}");
+    let free_space = || {
+        let result = wim::compact(&image);
+        if let Err(e) = &result {
+            println!("WARNING: the backup is good, but the space of removed backups was not freed: {e:#}");
+        }
+        result.is_ok()
+    };
+    if args.compact && !old.is_empty() {
+        free_space();
+    }
+    if let Some(limit) = args.max_size.map(|mb| u64::from(mb) << 20) {
+        let oldest = 1 + u32::from(args.keep_first);
+        let mut left = (names.len() - old.len()) as u32;
+        // Freeing comes first: where it fails, removing backups would not make the file smaller.
+        while size() > limit && free_space() && size() > limit {
+            if left <= oldest {
+                println!("WARNING: the file is still larger than the limit; the backups in it always stay");
+                break;
+            }
+            wim::delete(&image, oldest)?;
+            left -= 1;
+        }
     }
     println!("Backup {name} is in {}", image.display());
     Ok(format!(
@@ -137,16 +214,16 @@ fn create(args: &BackupArgs) -> Result<String> {
 }
 
 /// Numbers of the backups to remove. The newest one always stays, however old the others are.
-fn expired(names: &[&str], keep: u32, keep_days: Option<u32>) -> Vec<u32> {
+fn expired(names: &[&str], args: &BackupArgs) -> Vec<u32> {
     let Some((newest, older)) = names.split_last() else { return vec![] };
-    let is_old = |i: usize| match keep_days {
-        None => names.len() - i > keep as usize,
+    let is_old = |i: usize| match args.keep_days {
+        None => names.len() - i > args.keep as usize,
         Some(days) => match (day_number(newest), day_number(older[i])) {
             (Some(today), Some(day)) => today - day > days.into(),
             _ => false,
         },
     };
-    (0..older.len()).filter(|&i| is_old(i)).map(|i| i as u32 + 1).collect()
+    (usize::from(args.keep_first)..older.len()).filter(|&i| is_old(i)).map(|i| i as u32 + 1).collect()
 }
 
 /// Number of the day in a backup name such as "2026-12-27 20:00:01", to count the days between two.
@@ -279,7 +356,7 @@ pub fn schedule(args: &BackupArgs, when: &When) -> Result<()> {
 
 /// The command line that repeats this backup.
 fn command_line(args: &BackupArgs) -> Result<String> {
-    let mut line = format!("backup \"--to={}\"", full_path(&args.to)?);
+    let mut line = format!("backup --notify \"--to={}\"", full_path(&args.to)?);
     match &args.name {
         Some(name) => line += &format!(" \"--name={name}\""),
         None => line += &format!(" --source={}", args.source),
@@ -295,8 +372,14 @@ fn command_line(args: &BackupArgs) -> Result<String> {
         Some(days) => line += &format!(" --keep-days={days}"),
         None => line += &format!(" --keep={}", args.keep),
     }
+    if args.keep_first {
+        line += " --keep-first";
+    }
     if args.compact {
         line += " --compact";
+    }
+    if let Some(mb) = args.max_size {
+        line += &format!(" --max-size={mb}");
     }
     if args.no_verify {
         line += " --no-verify";
@@ -384,8 +467,11 @@ mod tests {
             exclude: vec![],
             keep: 3,
             keep_days: None,
+            keep_first: false,
             compact: false,
+            max_size: None,
             no_verify: false,
+            notify: false,
         }
     }
 
@@ -394,15 +480,17 @@ mod tests {
         let mut args = args();
         let weekly = When { time: vec!["20:15".into()], every: None, day: vec![Day::Fri, Day::Sat], date: None, wake: true };
         let xml = task_xml(&args, &weekly).unwrap();
-        assert!(xml.contains(r#"backup "--to=E:\A &amp; B" --source=C --keep=3<"#));
+        assert!(xml.contains(r#"backup --notify "--to=E:\A &amp; B" --source=C --keep=3<"#));
         assert!(xml.contains("T20:15:00</StartBoundary>") && xml.contains("<Friday /><Saturday />"));
         args.name = Some("My files".into());
         args.folder = vec![r"D:\a b\".into()];
         args.exclude = vec!["*.tmp".into(), r"D:\a b\c\".into()];
         args.keep_days = Some(7);
+        args.keep_first = true;
+        args.max_size = Some(2048);
         assert_eq!(
             command_line(&args).unwrap(),
-            r#"backup "--to=E:\A & B" "--name=My files" "--folder=D:\a b" "--exclude=*.tmp" "--exclude=D:\a b\c" --keep-days=7"#
+            r#"backup --notify "--to=E:\A & B" "--name=My files" "--folder=D:\a b" "--exclude=*.tmp" "--exclude=D:\a b\c" --keep-days=7 --keep-first --max-size=2048"#
         );
     }
 
@@ -437,11 +525,16 @@ mod tests {
     #[test]
     fn old_backups_go_by_number_or_by_age() {
         let names = ["2026-02-20 10:00:00", "2026-02-27 10:00:00", "other", "2026-03-06 09:00:00"];
-        assert_eq!(expired(&names, 3, None), [1]);
-        assert_eq!(expired(&names, 9, None), []);
-        assert_eq!(expired(&names, 1, Some(7)), [1]); // 7 days old is not older than 7 days
-        assert_eq!(expired(&names, 1, Some(6)), [1, 2]);
-        assert_eq!(expired(&names[..1], 1, Some(1)), []);
+        let expired = |names: &[&str], keep, keep_days, keep_first| {
+            expired(names, &BackupArgs { keep, keep_days, keep_first, ..args() })
+        };
+        assert_eq!(expired(&names, 3, None, false), [1]);
+        assert_eq!(expired(&names, 9, None, false), []);
+        assert_eq!(expired(&names, 1, Some(7), false), [1]); // 7 days old is not older than 7 days
+        assert_eq!(expired(&names, 1, Some(6), false), [1, 2]);
+        assert_eq!(expired(&names[..1], 1, Some(1), false), []);
+        assert_eq!(expired(&names, 1, None, true), [2, 3]);
+        assert_eq!(expired(&names[..1], 1, None, true), []);
         assert_eq!(day_number("2028-03-01").unwrap() - day_number("2028-02-28").unwrap(), 2);
         assert_eq!(day_number("2027-01-01").unwrap() - day_number("2026-12-31").unwrap(), 1);
     }

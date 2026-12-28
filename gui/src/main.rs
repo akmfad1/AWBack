@@ -86,7 +86,6 @@ struct Backup {
 #[derive(Serialize)]
 struct Backups {
     image: PathBuf,
-    /// False if the drive or share is not connected.
     connected: bool,
     size: u64,
     backups: Vec<Backup>,
@@ -98,13 +97,12 @@ struct Backups {
 #[tauri::command(async)]
 fn backups(to: PathBuf, id: &str) -> Answer<Backups> {
     let image = backup::image_path(&to, id).map_err(text)?;
-    let connected = to.ancestors().last().is_some_and(Path::exists);
     let size = fs::metadata(&image).map_or(0, |m| m.len());
     let images = if size > 0 { wim::images(&image).map_err(text)? } else { vec![] };
-    let mut runs = backup::runs(&to, id);
+    let mut runs = backup::runs(id);
     Ok(Backups {
         image,
-        connected,
+        connected: backup::connected(&to),
         size,
         backups: images.into_iter().map(|i| Backup { index: i.index, name: i.name, bytes: i.bytes }).collect(),
         runs: runs.split_off(runs.len().saturating_sub(100)),
@@ -158,7 +156,11 @@ struct Plan {
     keep: u32,
     /// `keep` counts days, not backups.
     keep_days: bool,
+    #[serde(default)]
+    keep_first: bool,
     compact: bool,
+    #[serde(default)]
+    max_gb: Option<u32>,
     verify: bool,
     times: Vec<String>,
     every: Option<u32>,
@@ -182,7 +184,9 @@ impl Plan {
         list.extend(self.folders.iter().map(|folder| path("--folder=", folder)));
         list.extend(self.exclude.iter().map(|pattern| format!("--exclude={pattern}").into()));
         list.push(format!("--{}={}", if self.keep_days { "keep-days" } else { "keep" }, self.keep).into());
+        list.extend(self.keep_first.then(|| "--keep-first".into()));
         list.extend(self.compact.then(|| "--compact".into()));
+        list.extend(self.max_gb.map(|gb| format!("--max-size={}", gb * 1024).into()));
         list.extend((!self.verify).then(|| "--no-verify".into()));
         list
     }

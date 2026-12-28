@@ -101,12 +101,21 @@ pub struct BackupArgs {
     /// Keep the backups of the last so many days instead of a number of backups
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     keep_days: Option<u32>,
+    /// Never remove the first backup
+    #[arg(long)]
+    keep_first: bool,
     /// Free the space of removed backups at once; rewrites the image file
     #[arg(long)]
     compact: bool,
+    /// Remove the oldest backups while the image file is larger than so many MB; the newest one always stays
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    max_size: Option<u32>,
     /// Do not check the image file after the backup
     #[arg(long)]
     no_verify: bool,
+    /// Show a message in Windows if the backup fails; scheduled runs do
+    #[arg(long)]
+    notify: bool,
 }
 
 impl BackupArgs {

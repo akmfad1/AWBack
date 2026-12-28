@@ -2,23 +2,27 @@
 Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
-Features the user knows from Acronis were added (D-007 to D-010), committed and built in `dist`.
+Stage 1 of the plan for the remaining Acronis features is done, committed and built in `dist`.
 Nothing has been tried with a real backup disk on the real PC.
 
 ## Done recently
-- CLI: backups of folders (`--name`, `--folder`), `--exclude`, `--keep-days`, `--compact`; schedules with several times
-  or days, `--every`, `--date`, `--wake`; `wimback.log` has numbers for each run.
-- GUI: several backups side by side, settings page (replaces the schedule page), report page, shutdown after a manual backup.
-- `test/e2e-folders.ps1` (new, about 40 s, works from the Claude app with a UAC prompt): 17 of 17 passed on 2026-12-28,
-  with VSS, an open file, drive backup and restore, and a real task made and removed.
-- The GUI pages were driven in the real window (debug build, no administrator): no script errors.
+- Failed runs are logged in `C:\ProgramData\wimback\wimback.log` too (I-002); the GUI report reads that log. Scheduled runs
+  carry `--notify`: a Persian message in Windows, once a day while the runs keep failing (D-011).
+- `--keep-first`, `--max-size <MB>` (GB in the GUI), more suggested exclusions for folders.
+- `test/e2e-folders.ps1`: 23 of 23 passed on 2026-12-28. The settings page was driven in the real window (debug build).
 
 ## Next steps
 1. User opens `dist\wimback-gui.exe` and sets up the folder backup that Acronis does now (7 days, 15:01 daily).
 2. User connects an external disk (C uses about 470 GB; NTFS or exFAT) and takes the first backup of C.
 3. Make the rescue USB, boot from it and stop before typing ERASE.
 
+## Planned features (stage 2, proposed 2026-12-28, waiting for the user's yes)
+Run when the backup disk is connected, at logon or lock (task XML triggers, at most one run a day); `--before`/`--after`
+commands (SQL Server dump); BitLocker in the rescue USB (I-003).
+Not worth it: splitting (NTFS/exFAT only), incremental chains, nonstop, mobile, cloud. Second copy: a second folder plan.
+
 ## Untested / needs the user
+- A run killed half-way (power cut, sign-out) leaves no line in the log and no message.
 - In the GUI: a real backup, cancel, saving a schedule, shutdown after a backup, making a USB disk, the folder pickers, the
   release build with its administrator prompt. They need an administrator or a person.
 - `test/e2e.ps1` (boot files, whole disk, USB) was not run again since `main.rs` became `lib.rs`. It needs a normal
@@ -30,7 +34,7 @@ Nothing has been tried with a real backup disk on the real PC.
 - Keep Acronis until a real restore has been proven.
 
 <!-- auto:begin (handoff.py sync) -->
-**Open issues:** none
-**Git:** main · 69846fe 2026-12-27 Add Persian GUI, file recovery and a schedule that makes up missed runs · 15 uncommitted
-**Last log entry:** 2026-12-28 08:39 · main@69846fe · Acronis-like features: folder backups, exclusions, retention by days, schedules, report
+**Open issues:** I-003 Rescue USB may not open a BitLocker backup disk
+**Git:** main · b0e4114 2026-12-28 Add folder backups, exclusions, retention by days and fuller schedules · 12 uncommitted
+**Last log entry:** 2026-12-28 09:03 · main@b0e4114 · Stage 1: failure log and message, --keep-first, --max-size
 <!-- auto:end -->
