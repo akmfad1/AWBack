@@ -7,7 +7,7 @@ rename, move, delete) are done, built in `dist` and tested (D-021 to D-024). Com
 
 ## Done recently (2026-12-28)
 - The tabs of a backup are hidden on the two program pages (settings, rescue USB); messages close by themselves (6 s, 60 s with a button), an error
-  with raw text stays. Tried over CDP 18/18. Built into `dist`, committed, not pushed. The old window program was still running, so it is
+  with raw text stays. Tried over CDP 18/18. Built into `dist`, committed and pushed (c64612a). The old window program was still running, so it is
   `dist/AWBack-gui.old.exe` until the user restarts the program; delete it then.
 - `e2e-folders.ps1` 41/41 (names for drives, move, discard, retry), window test over CDP 27/27 with made-up backups.
 - Recovery window tried in WinPE: one partition, whole disk, stopping during the check, console and restart buttons. `restore` in text is still there.
