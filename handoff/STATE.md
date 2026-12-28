@@ -2,7 +2,7 @@
 Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
-None. Version 0.1.0 is on GitHub Releases. 0.2.0 (several clouds at once, changing them; D-030) is built with its installer in `dist`, not released.
+None. Version 0.2.0 (several clouds at once, changing them; D-030) is the newest on GitHub Releases.
 
 ## Done recently (2026-12-28)
 - One cloud storage of each kind side by side, “Edit…”, and a choice per backup (D-030). Two local servers (S3, SFTP): command line all right, window over CDP 25/25.
@@ -11,7 +11,8 @@ None. Version 0.1.0 is on GitHub Releases. 0.2.0 (several clouds at once, changi
 - Cloud copy (D-027), optional tools and installer (D-028), English version (D-026).
 
 ## Next steps
-0. The pictures in `docs/images` still show the old side column; make them again.
+- Introduction of the program for amirweb.me (Persian, features only): a draft in the site's panel; the user publishes it after testing a restore.
+  With a new release its download link and SHA-256 change too. Local copy `docs/blog/awback-intro.md`, not in git.
 1. The folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
    window (tasks hold the full path), and fix the path in the `projects` registry.
 2. User opens `dist\AWBack-gui.exe`; the list of backups made with the old name must still be there.
@@ -49,6 +50,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 36dd9af 2026-12-28 Add the MIT licence · 17 uncommitted
-**Last log entry:** 2026-12-28 17:05 · main@36dd9af · 0.2.0: several clouds side by side, editing a connected one, choice per backup (D-030); installer built
+**Git:** main · 46a42a0 2026-12-28 Several clouds side by side, chosen per backup; edit a connected one · 18 uncommitted
+**Last log entry:** 2026-12-28 17:32 · main@46a42a0 · 0.2.0 released; pictures made again, cloud picture added to both READMEs
 <!-- auto:end -->

@@ -14,7 +14,7 @@ Full backup of a Windows drive, or of some folders, into one WIM file while Wind
 - Schedules by day, week, month or every few hours, or when a disk is connected, you sign in, or the computer is locked.
 - Browse and search the files of any version, and restore a file or a folder.
 - A rescue USB disk or ISO file that brings the whole Windows back, to one drive or a new disk, with BitLocker support.
-- An encrypted second copy in a cloud: S3 storage, your own server over SFTP, or Google Drive.
+- An encrypted second copy in a cloud: S3 storage, your own server over SFTP, or Google Drive; one or several side by side, chosen for each backup.
 - A window in Persian and English, dark and light, and a command line for everything.
 
 **Download:** the installer `AWBack-setup.exe` on the [releases page](https://github.com/akmfad1/AWBack/releases/latest). “Program settings → About” checks for a new version.
@@ -29,7 +29,7 @@ Open `AWBack-gui.exe` (it needs administrator rights). The accent colour is the 
 7 days old (you can change this in the program settings), red means that there is no backup, its disk is not connected or the last run
 failed, and blue that a job is running. The list at the side shows the state of all backups at once.
 
-**The language** is Persian at first. To change it, open «تنظیمات برنامه» (the last button of the side list) and choose English at the top.
+**The language** is Persian at first. To change it, open «تنظیمات برنامه» (the gear below the side column) and choose English at the top.
 Messages in Windows and the menu next to the clock follow it.
 
 ### Side list
@@ -148,6 +148,8 @@ versions and its schedule **for good**, and asks for the word `DELETE` first:
 The second copy of the backup file is for the day the computer and the backup disk are lost together. Connect a storage once in “Program settings”,
 one of each kind, so up to three side by side. Then choose one or more of them at “After each backup, also send a copy to” in the settings of each backup.
 “Send to the cloud” on the home page sends at once to the same ones, or to all if none is chosen.
+
+![Cloud copy in the program settings](docs/images/cloud-en.png)
 
 “Edit…” changes the address and keys of a connected storage. Passwords left empty stay as they were.
 
