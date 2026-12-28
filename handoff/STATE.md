@@ -6,11 +6,13 @@ Features after Acronis (menu of each backup, list of exclusions with + and -, so
 rename, move, delete) are done, built in `dist` and tested (D-021 to D-024). Committed and pushed on `main`.
 
 ## Done recently (2026-12-28)
+- The tabs of a backup are hidden on the two program pages (settings, rescue USB); messages close by themselves (6 s, 60 s with a button), an error
+  with raw text stays. Tried over CDP 18/18. Built into `dist`, committed, not pushed. The old window program was still running, so it is
+  `dist/AWBack-gui.old.exe` until the user restarts the program; delete it then.
 - `e2e-folders.ps1` 41/41 (names for drives, move, discard, retry), window test over CDP 27/27 with made-up backups.
 - Recovery window tried in WinPE: one partition, whole disk, stopping during the check, console and restart buttons. `restore` in text is still there.
 - `AWBack iso FILE` and a button on the rescue page (D-017). Its boot was tried in VMware up to the restore question, also with Secure Boot (I-004).
 - Page "تنظیمات برنامه": start at sign-in (task `AWBack`), stay next to the clock, theme, text size, days until amber (D-018).
-- Window buttons and select boxes after the user's pictures. The page no longer overflows with a long path in a small window.
 - A failed scheduled backup is shown by `AWBack-gui.exe --message` (D-019).
 - The user's task `wimback حیح` was moved to `AWBack حیح` with the new program. GitHub repo and the `projects` registry were renamed.
 
@@ -47,6 +49,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · a20a6a8 2026-12-28 Update the handoff state after the push · 2 uncommitted
-**Last log entry:** 2026-12-28 12:26 · main@a20a6a8 · Deleted dist/AWBack-gui.old.exe
+**Git:** main · a1dd274 2026-12-28 Note the removal of the old window program in the handoff · 4 uncommitted
+**Last log entry:** 2026-12-28 12:38 · main@a1dd274 · Tabs hidden on program pages; messages close by themselves
 <!-- auto:end -->

@@ -55,3 +55,8 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - WinPE 17763 stopped once with KERNEL_SECURITY_CHECK_FAILURE before AWBack started, with 4 virtual processors on this PC (Core Ultra 7 155H); the next start with 4 was fine, and so were all with 1. Watch for it on the real PC; a newer ADK is the first thing to try
 - never press the start button of 'AWBack rescue' on the real PC in a test: it lists the real disks
 - tags: test, vm, winpe
+
+### N-011 · 2026-12-28 · A test window while the user's AWBack is open
+- only one instance may run, so a test copy just wakes the user's window
+- build the debug program with TAURI_CONFIG='{"identifier":"ir.awback.test"}' cargo build -p awback-gui; it then runs next to it (rest as in N-005)
+- tags: gui, test

@@ -128,6 +128,9 @@ const ERRORS = [
   [/No space|not enough space|disk full/i, "دیسک مقصد جای خالی ندارد."],
 ];
 
+let noteTimer;
+
+/** An error with its raw text stays until it is closed; the rest leave by themselves, unless being read. */
 function note(title, raw = "", action = null) {
   const box = $("note");
   const body = element("div", {}, element("strong", { textContent: title }));
@@ -137,6 +140,13 @@ function note(title, raw = "", action = null) {
   box.append(element("button", { textContent: "بستن", onclick: () => (box.hidden = true) }));
   box.hidden = true;
   requestAnimationFrame(() => (box.hidden = false));
+  clearInterval(noteTimer);
+  if (raw) return;
+  noteTimer = setInterval(() => {
+    if (document.hidden || box.matches(":hover, :focus-within")) return;
+    clearInterval(noteTimer);
+    box.hidden = true;
+  }, action ? 60000 : 6000);
 }
 
 function failed(title, error) {
@@ -272,6 +282,9 @@ function spark(runs) {
   return element("span", { className: "spark", innerHTML: `<svg viewBox="0 0 62 30" aria-hidden="true">${bars.join("")}</svg>` });
 }
 
+/** Pages that belong to no backup, so the tabs of a backup are not shown on them. */
+const PROGRAM_PAGES = ["usb", "app"];
+
 function renderPlans() {
   $("plans").replaceChildren(...plans.map((p) => {
     const known = states.has(p.id);
@@ -279,7 +292,7 @@ function renderPlans() {
     const button = element("button", { className: "plan", disabled: !!job, onclick: () => {
       usePlan(p);
       if (known) render();
-      if (page === "usb") show("home");
+      if (PROGRAM_PAGES.includes(page)) show("home");
       else show(page);
       refresh();
     } }, element("span", {}, element("strong", {}, element("bdi", { textContent: planName(p), dir: "auto" })), element("small", { textContent: short })),
@@ -1200,6 +1213,7 @@ setInterval(async () => {
 
 function show(name) {
   page = name;
+  document.querySelector("nav").hidden = PROGRAM_PAGES.includes(name);
   for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== name;
   for (const button of document.querySelectorAll("[data-page]")) {
     if (button.dataset.page === name) button.setAttribute("aria-current", "page");
