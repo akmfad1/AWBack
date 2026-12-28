@@ -34,3 +34,13 @@ Format: `### I-NNN · date · open|fixed · title`, then symptom / cause / tried
 - cause: the title became AWBack with the English version (398659e), the test still looked for the Persian one
 - tags: test, gui
 - fix (2026-12-28): the test looks for a visible window AWBack that stays on top; the main window does not. Tried alone with a debug window, not yet in a whole elevated run
+
+### I-006 · 2026-12-28 · fixed · Check marks of the installer were mirrored in Persian
+- cause: Windows mirrors the whole component list for Persian, its pictures too
+- tags: installer, rtl
+- fix (2026-12-28): setup/checks-rtl.bmp (NSIS modern.bmp, each picture mirrored) is given to the list when the language is from right to left; seen in a picture
+
+### I-007 · 2026-12-28 · fixed · Switches that are on looked blank in the dark theme
+- cause: they used --solid, which is nearly white in the alarm state ('not set up'), under a white knob
+- tags: gui, css
+- fix (2026-12-28): on is green in every state; seen in the dark and light theme

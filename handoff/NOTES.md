@@ -83,3 +83,7 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - restic tries a wrong S3 key or a dead server for 15 minutes; 'cloud connect' stops it after 45 s
 - a window started from node needs only one ProgramData in its environment (Git Bash adds PROGRAMDATA)
 - tags: cloud, test, restic
+
+### N-015 · 2026-12-28 · A handler set as onclick must not return false
+- '(event) => test && act()' on a box around other controls returns false, which cancels every click inside it: switches and radio buttons did not change. Use braces
+- tags: gui, js

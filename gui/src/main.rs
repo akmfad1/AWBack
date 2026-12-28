@@ -176,6 +176,14 @@ fn show_folder(path: PathBuf) -> Answer<()> {
     explorer.spawn().map(drop).map_err(text)
 }
 
+/// Opens the repository in the browser, or its newest version.
+#[tauri::command]
+fn open_repository(newest: bool) -> Answer<()> {
+    let page = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
+    let page = if newest { page } else { env!("CARGO_PKG_REPOSITORY") };
+    Command::new("explorer").arg(page).spawn().map(drop).map_err(text)
+}
+
 /// Turns the computer off in a minute, or calls that off.
 #[tauri::command]
 fn shutdown(on: bool) -> Answer<()> {
@@ -581,7 +589,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
-            drives, backups, files, cloud_place, cloud_tools, cloud_copies, show_folder, shutdown, opens_at_logon,
+            drives, backups, files, cloud_place, cloud_tools, cloud_copies, show_folder, open_repository, shutdown, opens_at_logon,
             set_open_at_logon, stay_after_close, use_language, messages, show_message, close_message, start, cancel
         ])
         .setup(|app| {

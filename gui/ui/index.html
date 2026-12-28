@@ -10,7 +10,11 @@
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5ZM3 12.5l9 5 9-5M3 17l9 5 9-5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-usb" viewBox="0 0 24 24"><path d="M7 10h10v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2ZM9 10V3h6v7M11 6h.01M13 6h.01"/></symbol>
-    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/></symbol>
     <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="i-max" viewBox="0 0 24 24"><rect x="4" y="8" width="12" height="12" rx="2.5"/><path d="M8.5 4.5h8a3 3 0 0 1 3 3v8"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
@@ -30,12 +34,15 @@
     <ul id="plans" aria-label="پشتیبان‌ها"></ul>
     <button id="new-plan" class="side"><svg><use href="#i-plus"/></svg>پشتیبان تازه</button>
     <button data-page="usb" class="side"><svg><use href="#i-usb"/></svg>فلش نجات</button>
-    <button data-page="app" class="side"><svg><use href="#i-tune"/></svg>تنظیمات برنامه</button>
     <div id="disk" hidden>
       <p><span>دیسک پشتیبان</span><bdi dir="ltr"></bdi></p>
       <strong></strong>
       <div class="track"><i></i></div>
       <p><span></span><span></span></p>
+    </div>
+    <div class="tail">
+      <button id="theme"></button>
+      <button id="open-app" aria-label="تنظیمات برنامه" title="تنظیمات برنامه"><svg><use href="#i-gear"/></svg></button>
     </div>
   </aside>
 
@@ -248,43 +255,76 @@
         </ol>
       </div>
     </section>
-
-    <section id="app" class="page" hidden>
-      <h1>تنظیمات برنامه</h1>
-      <div class="scroll">
-        <fieldset class="set">
-          <legend>زبان (Language)</legend>
-          <div id="app-lang" class="choices"></div>
-          <p class="hint">پیام‌های ویندوز هم به همین زبان می‌آیند. فلش نجات و فایل ISO به زبانی کار می‌کنند که هنگام ساختنشان انتخاب شده بود.</p>
-        </fieldset>
-        <fieldset class="set">
-          <legend>باز و بسته شدن</legend>
-          <label class="check"><input type="checkbox" id="app-logon">با ورود به ویندوز، برنامه کنار ساعت باز شود</label>
-          <p class="hint">پشتیبان‌های زمان‌بندی‌شده به این نیاز ندارند؛ خود ویندوز آن‌ها را اجرا می‌کند، حتی وقتی برنامه بسته است.</p>
-          <label class="check"><input type="checkbox" id="app-stay">با بستن پنجره، برنامه کنار ساعت بماند</label>
-        </fieldset>
-        <fieldset class="set">
-          <legend>نسخه ابری</legend>
-          <p class="hint">نسخه دوم فایل پشتیبان، برای روزی که رایانه و دیسک پشتیبان با هم از دست بروند. پیش از ارسال رمزنگاری می‌شود و هر بار فقط بخش‌های تازه می‌رود.</p>
-          <div id="cloud"></div>
-        </fieldset>
-        <fieldset class="set">
-          <legend>ظاهر</legend>
-          <div id="app-theme" class="choices"></div>
-          <label class="line">اندازه نوشته‌ها <select id="app-zoom" class="field"></select></label>
-        </fieldset>
-        <fieldset class="set">
-          <legend>هشدار</legend>
-          <label class="line">اگر پشتیبان بیش از <select id="app-late" class="field"></select> قدیمی شد، رنگ برنامه کهربایی شود</label>
-        </fieldset>
-      </div>
-    </section>
   </main>
 
   <footer>
     <button id="condition"></button>
     <span id="image" dir="ltr"></span>
   </footer>
+
+  <div id="app" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="app-title">
+      <header data-tauri-drag-region>
+        <svg><use href="#i-gear"/></svg>
+        <h1 id="app-title">تنظیمات برنامه</h1>
+        <span id="app-busy"></span>
+        <button id="close-app" aria-label="بستن"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <div class="parts">
+        <button data-part="general" class="side"><svg><use href="#i-gear"/></svg>عمومی</button>
+        <button data-part="look" class="side"><svg><use href="#i-sun"/></svg>ظاهر</button>
+        <button data-part="copy" class="side"><svg><use href="#i-cloud"/></svg>نسخه ابری</button>
+        <button data-part="about" class="side"><svg><use href="#i-info"/></svg>درباره برنامه</button>
+      </div>
+      <section id="part-general">
+        <h2>عمومی</h2>
+        <p class="lead">زبان برنامه، باز شدن آن همراه ویندوز و هشدارها.</p>
+        <h3>زبان</h3>
+        <div class="card">
+          <fieldset class="row">
+            <span><strong>زبان (Language)</strong><small>پیام‌های ویندوز هم به همین زبان می‌آیند. فلش نجات و فایل ISO به زبانی کار می‌کنند که هنگام ساختنشان انتخاب شده بود.</small></span>
+            <div id="app-lang" class="choices segments"></div>
+          </fieldset>
+        </div>
+        <h3>باز و بسته شدن</h3>
+        <div class="card">
+          <label class="row check">
+            <span><strong>با ورود به ویندوز، برنامه کنار ساعت باز شود</strong><small>پشتیبان‌های زمان‌بندی‌شده به این نیاز ندارند؛ خود ویندوز آن‌ها را اجرا می‌کند، حتی وقتی برنامه بسته است.</small></span>
+            <input type="checkbox" id="app-logon">
+          </label>
+          <label class="row check"><span><strong>با بستن پنجره، برنامه کنار ساعت بماند</strong></span><input type="checkbox" id="app-stay"></label>
+        </div>
+        <h3>هشدار</h3>
+        <div class="card">
+          <label class="row">
+            <span><strong>پشتیبان قدیمی</strong><small>اگر آخرین پشتیبان از این قدیمی‌تر شود، رنگ برنامه کهربایی می‌شود.</small></span>
+            <select id="app-late" class="field"></select>
+          </label>
+        </div>
+      </section>
+      <section id="part-look">
+        <h2>ظاهر</h2>
+        <p class="lead">رنگ برنامه و اندازه نوشته‌ها.</p>
+        <div class="card">
+          <div class="row"><span><strong>روشن یا تیره</strong></span><div id="app-theme" class="choices segments"></div></div>
+          <label class="row"><span><strong>اندازه نوشته‌ها</strong></span><select id="app-zoom" class="field"></select></label>
+        </div>
+      </section>
+      <section id="part-copy">
+        <h2>نسخه ابری</h2>
+        <p class="lead">نسخه دوم فایل پشتیبان، برای روزی که رایانه و دیسک پشتیبان با هم از دست بروند. پیش از ارسال رمزنگاری می‌شود و هر بار فقط بخش‌های تازه می‌رود.</p>
+        <div id="cloud" class="card"></div>
+      </section>
+      <section id="part-about">
+        <h2>درباره برنامه</h2>
+        <p class="lead">پشتیبان‌گیری از ویندوز و پوشه‌ها.</p>
+        <div class="card">
+          <div class="row"><span><strong>AWBack</strong><small id="app-version"></small></span><button id="check-version" class="button"></button></div>
+          <div class="row"><span><strong>مخزن برنامه در GitHub</strong><small><bdi dir="ltr">github.com/akmfad1/AWBack</bdi></small></span><button id="open-repository" class="button">باز کردن</button></div>
+        </div>
+      </section>
+    </div>
+  </div>
 
   <div id="note" role="status" hidden></div>
   <div id="menu" popover></div>

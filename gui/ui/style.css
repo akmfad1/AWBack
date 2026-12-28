@@ -103,6 +103,11 @@ aside { display: flex; flex-direction: column; padding: 10px; }
 #disk strong { font-size: 17px; }
 #disk .track { height: 4px; margin: 6px 0; }
 #disk .track i { background: var(--text-3); }
+.tail { display: flex; justify-content: flex-end; gap: 2px; margin-top: auto; padding-top: 6px; }
+#disk:not([hidden]) + .tail { margin-top: 0; }
+.tail button, #close-app { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--text-2); transition: background 0.14s; }
+.tail button:hover, #close-app:hover { background: var(--control-hover); color: var(--text); }
+.tail svg { width: 18px; height: 18px; }
 
 /* The sheet and its title bar */
 main { display: grid; grid-template: 46px minmax(0, 1fr) / minmax(0, 1fr); background: var(--base); border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--divider), 0 10px 30px -14px rgb(0 0 0 / 0.4); }
@@ -148,7 +153,7 @@ option:checked { background: color-mix(in srgb, var(--solid) 15%, transparent); 
 option::checkmark { display: none; }
 .check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .check input { appearance: none; width: 34px; height: 20px; flex: none; border-radius: 99px; cursor: pointer; background: radial-gradient(circle at calc(100% - 10px) 50%, #fff 7px, transparent 7.6px) var(--off); }
-.check input:checked { background: radial-gradient(circle at 10px 50%, #fff 7px, transparent 7.6px) var(--solid); }
+.check input:checked { background: radial-gradient(circle at 10px 50%, #fff 7px, transparent 7.6px) light-dark(#087f53, #1fa372); } /* green in every state: “on” says nothing about the health */
 .track { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; position: relative; }
 .track i { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; background: var(--accent); transform-origin: right; transform: scaleX(var(--p, 0)); transition: transform 0.25s linear; }
 .title { display: flex; justify-content: space-between; align-items: center; min-height: 28px; }
@@ -283,8 +288,35 @@ option::checkmark { display: none; }
 #settings #remove-plan { margin-inline: -10px auto; }
 #settings .bar .main { margin-inline-start: 0; }
 
-#cloud .choices, #cloud > .button { margin-top: 10px; }
-#cloud .line span { min-width: 12em; }
+/* Settings of the program: a sheet over the window */
+#app { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: rgb(0 0 0 / 0.5); }
+.sheet { display: grid; grid-template: 52px minmax(0, 1fr) / 200px minmax(0, 1fr); width: min(960px, 100% - 56px); height: min(680px, 100% - 56px); overflow: hidden; border-radius: 14px; background: var(--base); box-shadow: 0 0 0 1px var(--control-line), 0 24px 60px -12px rgb(0 0 0 / 0.6); }
+.sheet header { grid-column: 1 / -1; align-items: center; gap: 9px; padding-inline: 16px 10px; background: var(--control); }
+.sheet header > :not(button) { pointer-events: none; }
+.sheet header > svg { color: var(--accent); }
+.sheet h1 { font-size: 16px; }
+#app-busy { margin-inline: auto 8px; font-size: 13px; color: var(--text-2); }
+.parts { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; border-inline-end: 1px solid var(--divider); }
+.sheet section { overflow-y: auto; padding: 20px 26px 26px; }
+.sheet h2 { font-size: 20px; font-weight: 700; }
+.sheet h3 { margin-top: 20px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.card { margin-top: 8px; border-radius: 12px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--control-line); }
+.lead + .card { margin-top: 18px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 54px; padding: 10px 16px; border: 0; }
+.row + .row { border-top: 1px solid var(--divider); }
+.row strong { display: block; font-weight: 600; }
+.row small { display: block; font-size: 13px; color: var(--text-3); }
+.row > :last-child { flex: none; }
+.segments { gap: 2px; width: fit-content; padding: 3px; border-radius: 9px; background: var(--control); box-shadow: inset 0 0 0 1px var(--control-line); }
+.segments .choice span { padding: 2px 13px; border-radius: 7px; background: none; box-shadow: none; color: var(--text-2); }
+.segments .choice:hover span { color: var(--text); }
+.segments .choice input:checked + span { background: light-dark(#fff, #090a0e); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--text); font-weight: 600; }
+
+#cloud { padding: 14px 16px; }
+#cloud .hint { margin-top: 10px; }
+#cloud > .button { margin-top: 12px; }
+#cloud .line { flex-wrap: nowrap; }
+#cloud .line span { min-width: 11em; }
 #cloud .quiet { margin-inline-start: -10px; }
 #copies .quiet { margin-inline-start: 0; }
 #cloud-place { font: 13px/1.7 Consolas, monospace; margin-top: 8px; user-select: text; }

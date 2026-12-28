@@ -17,6 +17,8 @@ Full backup of a Windows drive, or of some folders, into one WIM file while Wind
 - An encrypted second copy in a cloud: S3 storage, your own server over SFTP, or Google Drive.
 - A window in Persian and English, dark and light, and a command line for everything.
 
+**Download:** the installer `AWBack-setup.exe` on the [releases page](https://github.com/akmfad1/AWBack/releases/latest). “Program settings → About” checks for a new version.
+
 The `dist` folder has everything: `AWBack-gui.exe` (the window), `AWBack.exe` (the command line) and the `wimlib` folder. The three
 must stay together. The installer `AWBack-setup.exe` puts them into `Program Files` and has an option for the tools of the [cloud copy](#cloud-copy).
 Uninstalling also removes the schedules of that installation; backup files, the log and the settings stay.
@@ -72,7 +74,7 @@ Makes the recovery disk, or the same system as an ISO file.
 
 ### Program settings
 
-Language, the [cloud copy](#cloud-copy), opening next to the clock when you sign in, staying there when the window is closed, dark or light, text size, and when to warn.
+The gear below the side column opens them; the button beside it changes between light and dark. They hold the language, the [cloud copy](#cloud-copy), opening next to the clock when you sign in, staying there when the window is closed, dark or light, text size, and when to warn.
 Scheduled backups are run by the Task Scheduler of Windows and do not need the program to be open; you only have to be signed in (a locked
 screen is fine).
 
@@ -242,4 +244,4 @@ deleting and the cloud copy. `e2e.ps1` runs in a normal administrator window (no
 virtual disks. The result is in `log.txt` of the same folder. With `-Bootable` the disks are kept for a virtual machine.
 The test of the cloud copy needs `dist/cloud`, which `AWBack.exe cloud tools --google` makes; the versions and hashes of the two programs are in `src/cloud.rs`.
 The installer is made with NSIS: `makensis setup\AWBack.nsi`, after the programs were copied to `dist`.
-`wimlib-imagex` is licensed under GPL version 3; the text is in `dist/wimlib`.
+`wimlib-imagex` is licensed under GPL version 3; the text is in `dist/wimlib`, and its source is at [wimlib.net](https://wimlib.net).

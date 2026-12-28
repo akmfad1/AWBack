@@ -2,16 +2,15 @@
 Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
-Cloud copy (D-027, N-013, N-014): S3, SFTP and Google Drive through restic and rclone in `dist/cloud`; CLI `cloud ...`, `backup --cloud`, window,
-README, test. The tools are an optional download (button, or option of the installer `setup/AWBack.nsi`, D-028). Built in `dist`, committed and pushed on `main`.
+None. Version 0.1.0 is on GitHub Releases and the repository is public (2026-12-28). The next change needs a new version number.
 
 ## Done recently (2026-12-28)
-- Cloud: S3 and SFTP tried against local servers (connect, wrong key and password, send, two copies stay, download identical), rclone path with a
-  local folder, a killed send, the Google sign-in with a stand-in. Window over CDP 17/17 in both languages.
-- English version, language setting, README in two languages with pictures (D-026, N-012). Recovery window tried in WinPE.
+- Program settings as a sheet over the window (D-029), light/dark and gear buttons below the side column, About with the version, the repository and a check
+  for a new version. Window over CDP: settings 15/15, cloud path 22/22, About 3/3.
+- Cloud copy (D-027), optional tools and installer (D-028), English version (D-026).
 
 ## Next steps
-0. Run the installer `dist\AWBack-setup.exe` once for real; connect a real storage and send a small folder backup.
+0. The pictures in `docs/images` still show the old side column; make them again. Connect a real storage and send a small folder backup.
 1. The folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
    window (tasks hold the full path), and fix the path in the `projects` registry.
 2. User opens `dist\AWBack-gui.exe`; the list of backups made with the old name must still be there.
@@ -43,12 +42,12 @@ several folders, e-mail.
 - A real Windows 11 image: the VM test system was WinPE, not Windows 11.
 - A real USB stick, and Secure Boot with the installed ADK WinPE (build 17763, 2018). If it does not boot, use a newer ADK.
 - First backup speed of C: Defender scans every file read (365 MB / 9.6k files took 10 s cold, 2.5 s warm).
-- Private GitHub repo: `akmfad1/AWBack`, branch `main`. The programs in `dist` are not in git; build and copy them.
+- Public GitHub repo without a licence file (the user has to choose one): `akmfad1/AWBack`, branch `main`. The programs in `dist` are not in git; build and copy them.
 - Drive D is nearly full; build with `CARGO_TARGET_DIR` on C if needed.
 - Keep Acronis until a real restore has been proven.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · e7d219d 2026-12-28 Send an encrypted second copy to a cloud; add an installer · 4 uncommitted
-**Last log entry:** 2026-12-28 16:03 · main@e7d219d · Elevated e2e-folders run: 44 of 45; the message check of the test corrected
+**Git:** main · ce9a7a0 2026-12-28 Let the folder test find the message window again · 17 uncommitted
+**Last log entry:** 2026-12-28 16:26 · main@ce9a7a0 · Settings sheet, About, first public release v0.1.0
 <!-- auto:end -->

@@ -22,6 +22,8 @@ drawn by `canvas`; `AWBack rescue`), `media` (USB, ISO), `disk` (Win32), `wim`
 - Build: `cargo build --release --workspace`, then copy `AWBack.exe` and `AWBack-gui.exe` from `target\release` to `dist`. The CRT is linked statically
   (`.cargo/config.toml`); WinPE needs that.
 - Installer: `makensis setup\AWBack.nsi` (after the copy to `dist`) writes `dist\AWBack-setup.exe`; makensis is in `%LOCALAPPDATA%\tauri\NSIS`
+- Release: raise the version in both `Cargo.toml` files (the installer and the check for a new version read it), build, make the installer, push, then
+  `gh release create vX.Y.Z dist/AWBack-setup.exe`; the tag must be `v` and the version
 - Unit test: `cargo test --lib`; texts without a translation: `node test/lang.mjs`
 - GUI without administrator: debug build, copied next to `AWBack.exe` and `wimlib` (see "Driving the GUI in a test" in NOTES).
 - Folders, exclusions, retention, schedule: `test\e2e-folders.ps1 -Work <folder>`, elevated, about 40 s; works inside the Claude app.

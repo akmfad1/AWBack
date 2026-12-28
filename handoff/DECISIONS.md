@@ -166,3 +166,9 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - dist/wimlib holds only wimlib-imagex.exe, libwim-15.dll and the licence texts
 - rejected: Inno Setup (not on this PC); NSIS 3.11 is in %LOCALAPPDATA%\tauri\NSIS
 - tags: installer, cloud, nsis
+
+### D-029 · 2026-12-28 · Program settings are a sheet over the window
+- decision: like the settings of Prism that the user sent: parts at the side, cards with rows; opened by the gear below the side column, next to a button for light and dark. No search box and no guide card, there are only three parts
+- the settings of a backup stay a page of their own
+- the installer counts restic and rclone in the needed space (AddSize in setup/AWBack.nsi, KB; change it with their versions)
+- tags: gui

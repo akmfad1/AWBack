@@ -1,6 +1,7 @@
 ﻿; Installer: makensis setup\AWBack.nsi, after the programs are in dist. Writes dist\AWBack-setup.exe.
 Unicode true
 !include MUI2.nsh
+!include Sections.nsh
 !searchparse /file ..\Cargo.toml 'version = "' VERSION '"'
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\AWBack"
 
@@ -14,6 +15,7 @@ SetCompressor /SOLID lzma
 !define MUI_ICON ..\gui\icons\icon.ico
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_FINISHPAGE_RUN $INSTDIR\AWBack-gui.exe
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW MirrorChecks
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -60,10 +62,12 @@ SectionEnd
 !macroend
 
 Section /o $(CLOUD) TOOLS
+  AddSize 39066 ; KB of restic.exe
   !insertmacro GET_TOOLS ""
 SectionEnd
 
 Section /o $(GOOGLE) TOOLS_GOOGLE
+  AddSize 82448 ; KB of rclone.exe
   !insertmacro GET_TOOLS --google
 SectionEnd
 
@@ -76,6 +80,25 @@ SectionEnd
 Function .onInit
   SetRegView 64
   !insertmacro MUI_LANGDLL_DISPLAY
+FunctionEnd
+
+; Google Drive needs both tools.
+Function .onSelChange
+  ${If} ${SectionIsSelected} ${TOOLS_GOOGLE}
+    !insertmacro SelectSection ${TOOLS}
+  ${EndIf}
+FunctionEnd
+
+; Windows mirrors the whole list in Persian, the check marks too; pictures that are mirrored already come out right.
+Function MirrorChecks
+  ${If} $(^RTL) == 1
+    InitPluginsDir
+    File /oname=$PLUGINSDIR\checks.bmp checks-rtl.bmp
+    System::Call 'comctl32::ImageList_LoadImageW(p 0, w "$PLUGINSDIR\checks.bmp", i 16, i 0, i 0xFF00FF, i 0, i 0x10) p .r0'
+    FindWindow $1 "#32770" "" $HWNDPARENT
+    GetDlgItem $1 $1 1032
+    SendMessage $1 0x1109 2 $0 ; TVM_SETIMAGELIST, TVSIL_STATE
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit

@@ -1,5 +1,5 @@
 "use strict";
-const { core: { invoke }, event: { listen }, window: tauriWindow, webview, dpi, dialog } = window.__TAURI__;
+const { app: { getVersion }, core: { invoke }, event: { listen }, window: tauriWindow, webview, dpi, dialog } = window.__TAURI__;
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 
@@ -30,9 +30,14 @@ function oldPlan() {
 // Settings of the program itself. Whether it opens at sign-in is kept by Windows, as a task.
 const app = { lang: "fa", theme: "", zoom: 1, late: 7, stay: false, ...JSON.parse(localStorage.app ?? "{}") };
 
+const windowsIsDark = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => (app.theme ? app.theme === "dark" : windowsIsDark.matches);
+
 function useApp() {
   localStorage.app = JSON.stringify(app);
   root.style.colorScheme = app.theme; // empty: as Windows is set
+  $("theme").replaceChildren(icon(isDark() ? "moon" : "sun"));
+  $("theme").title = $("theme").ariaLabel = isDark() ? t`ظاهر روشن` : t`ظاهر تیره`;
   webview.getCurrentWebview().setZoom(app.zoom);
   fitWindow();
   invoke("stay_after_close", { on: app.stay });
@@ -299,9 +304,6 @@ function spark(runs) {
   return element("span", { className: "spark", innerHTML: `<svg viewBox="0 0 62 30" aria-hidden="true">${bars.join("")}</svg>` });
 }
 
-/** Pages that belong to no backup, so the tabs of a backup are not shown on them. */
-const PROGRAM_PAGES = ["usb", "app"];
-
 function renderPlans() {
   $("plans").replaceChildren(...plans.map((p) => {
     const known = states.has(p.id);
@@ -309,7 +311,7 @@ function renderPlans() {
     const button = element("button", { className: "plan", disabled: !!job, onclick: () => {
       usePlan(p);
       if (known) render();
-      if (PROGRAM_PAGES.includes(page)) show("home");
+      if (page === "usb") show("home");
       else show(page);
       refresh();
     } }, element("span", {}, element("strong", {}, element("bdi", { textContent: planName(p), dir: "auto" })), element("small", { textContent: short })),
@@ -437,6 +439,7 @@ function render() {
   $("detail").hidden = !detail;
   $("detail").dir = detail && detail === failureOf(state?.runs.at(-1)) ? "ltr" : "";
   $("condition").textContent = short;
+  $("app-busy").textContent = "";
   $("image").textContent = state?.image ?? "";
 
   const usable = state?.connected && state.backups.length > 0;
@@ -632,7 +635,7 @@ function remaining() {
 function renderProgress() {
   if (!job) return;
   const known = job.percent != null;
-  $("condition").textContent = known ? t`${job.title}، ${number.format(job.percent)}٪` : job.title;
+  $("condition").textContent = $("app-busy").textContent = known ? t`${job.title}، ${number.format(job.percent)}٪` : job.title;
   $("job-title").textContent = job.title;
   $("percent").hidden = document.querySelector(".now dl").hidden = !known;
   $("percent").firstElementChild.textContent = number.format(job.percent ?? 0);
@@ -1211,7 +1214,7 @@ async function renderApp() {
     }
     app.lang = value;
     useApp();
-    Object.assign(sessionStorage, { draft: JSON.stringify(draft), page });
+    Object.assign(sessionStorage, { draft: JSON.stringify(draft), page, part: "general" });
     location.reload();
   }, renderApp);
   $("app-stay").checked = app.stay;
@@ -1221,7 +1224,30 @@ async function renderApp() {
   }, renderApp);
   options($("app-zoom"), [[1, t`معمولی`], [1.1, t`بزرگ`], [1.25, t`خیلی بزرگ`]], app.zoom);
   options($("app-late"), [1, 3, 7, 14, 30].map((days) => [days, t`${number.format(days)} روز`]), app.late);
+  $("app-version").textContent = t`نسخه ${await getVersion()}`;
+  $("check-version").textContent = t`بررسی نسخه جدید`;
+  $("check-version").onclick = checkVersion;
   $("app-logon").checked = await invoke("opens_at_logon");
+}
+
+async function checkVersion() {
+  const button = $("check-version");
+  button.disabled = true;
+  try {
+    const answer = await fetch("https://api.github.com/repos/akmfad1/AWBack/releases/latest");
+    if (!answer.ok) throw new Error(`GitHub: ${answer.status}`);
+    const newest = (await answer.json()).tag_name.replace("v", "");
+    const own = await getVersion();
+    const newer = newest.localeCompare(own, "en", { numeric: true }) > 0;
+    $("app-version").textContent = newer ? t`نسخه ${newest} آماده است؛ نسخه شما ${own} است.` : t`نسخه ${own}؛ تازه‌ترین نسخه همین است.`;
+    if (newer) {
+      button.textContent = t`دریافت`;
+      button.onclick = () => invoke("open_repository", { newest: true });
+    }
+  } catch (error) {
+    failed(t`نسخه جدید بررسی نشد.`, error);
+  }
+  button.disabled = false;
 }
 
 /** Options of `cloud connect` with their labels, what an empty field shows and whether it may stay empty; and the secrets. */
@@ -1242,7 +1268,7 @@ async function renderCloud() {
   const ready = await invoke("cloud_tools", { google });
   if (cloud && ready) return renderCopies();
   const storage = STORAGES[cloudForm.kind];
-  const kinds = element("div", { id: "cloud-kind", className: "choices" });
+  const kinds = element("div", { id: "cloud-kind", className: "choices segments" });
   choices(kinds, "radio", Object.entries(STORAGES).map(([kind, { name }]) => [kind, name]), (kind) => cloudForm.kind === kind, (kind) => (cloudForm.kind = kind), renderCloud);
   if (!ready) {
     const get = element("button", { className: "button", textContent: t`دریافت ابزار ابری`, disabled: !!job, onclick: () => start({ kind: "tools", google }, renderCloud) });
@@ -1286,20 +1312,21 @@ async function renderCopies() {
       quiet(t`دریافت…`, async () => {
         const to = await chooseFolder(t`فایل پشتیبان کجا گذاشته شود؟`);
         if (!to) return;
+        closeApp();
         show("home");
         start({ kind: "get", id: copy.id, to });
       }))));
     if (!copies.length) list.replaceChildren(element("li", { textContent: t`هنوز نسخه‌ای در ابر نیست.` }));
   } catch (error) {
     list.replaceChildren(element("li", { textContent: t`فهرست نسخه‌های ابر خوانده نشد.` }));
-    if (page === "app") failed(t`فهرست نسخه‌های ابر خوانده نشد.`, error);
+    if (!$("app").hidden) failed(t`فهرست نسخه‌های ابر خوانده نشد.`, error);
   }
 }
 
 async function findCloud() {
   cloud = await invoke("cloud_place");
   render();
-  if (page === "app") renderCloud();
+  if (!$("app").hidden) renderCloud();
 }
 
 $("app-logon").onchange = async () => {
@@ -1338,8 +1365,8 @@ setInterval(async () => {
 
 function show(name) {
   page = name;
-  // Without a backup only the way home is left.
-  document.querySelector("nav").hidden = !!plan && PROGRAM_PAGES.includes(name);
+  // The rescue disk belongs to no backup, and without a backup only the way home is left.
+  document.querySelector("nav").hidden = !!plan && name === "usb";
   for (const tab of document.querySelectorAll("nav > button")) tab.hidden = !plan && tab.dataset.page !== "home";
   for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== name;
   for (const button of document.querySelectorAll("[data-page]")) {
@@ -1354,9 +1381,27 @@ function show(name) {
     document.querySelector("#settings .scroll").scrollTop = 0;
   }
   if (name === "usb") renderSticks();
-  if (name === "app") {
-    renderApp();
-    renderCloud();
+}
+
+/** Opens the settings of the program over the window. */
+function openApp(part) {
+  $("app").hidden = false;
+  for (const behind of document.querySelectorAll("body > :is(aside, main, footer)")) behind.inert = true;
+  showPart(part);
+  renderApp();
+  renderCloud();
+}
+
+function closeApp() {
+  $("app").hidden = true;
+  for (const behind of document.querySelectorAll("body > [inert]")) behind.inert = false;
+}
+
+function showPart(name) {
+  for (const button of document.querySelectorAll("[data-part]")) {
+    if (button.dataset.part === name) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+    $(`part-${button.dataset.part}`).hidden = button.dataset.part !== name;
   }
 }
 
@@ -1368,6 +1413,21 @@ for (const button of document.querySelectorAll("[data-page]")) button.onclick = 
 for (const button of document.querySelectorAll("[data-window]")) {
   button.onclick = () => tauriWindow.getCurrentWindow()[button.dataset.window]();
 }
+for (const button of document.querySelectorAll("[data-part]")) button.onclick = () => showPart(button.dataset.part);
+$("open-repository").onclick = () => invoke("open_repository", { newest: false });
+$("open-app").onclick = () => openApp("general");
+$("close-app").onclick = closeApp;
+$("app").onclick = ({ target }) => {
+  if (target === $("app")) closeApp();
+};
+document.addEventListener("keydown", ({ key }) => {
+  if (key === "Escape" && !$("app").hidden && !document.querySelector("dialog[open], select:open")) closeApp();
+});
+$("theme").onclick = () => {
+  app.theme = isDark() ? "light" : "dark";
+  useApp();
+};
+windowsIsDark.onchange = useApp;
 $("new-plan").onclick = () => {
   draft = { ...structuredClone(FOLDER_PLAN), exclude: automatic(FOLDER_PLAN), isNew: true };
   show("settings");
@@ -1405,5 +1465,6 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 useApp();
 invoke("use_language", { english });
 show(sessionStorage.page ?? "home");
+if (sessionStorage.part) openApp(sessionStorage.part); // the language was changed there
 findCloud();
 refresh();
