@@ -3,7 +3,7 @@ Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
 Features after Acronis (menu of each backup, list of exclusions with + and -, source and target cards, retry, shutdown, priority, compression,
-rename, move, delete) are done, built in `dist` and tested (D-021 to D-024). Committed on `main`, not pushed.
+rename, move, delete) are done, built in `dist` and tested (D-021 to D-024). Committed and pushed on `main`.
 
 ## Done recently (2026-12-28)
 - `e2e-folders.ps1` 41/41 (names for drives, move, discard, retry), window test over CDP 27/27 with made-up backups.
@@ -15,7 +15,7 @@ rename, move, delete) are done, built in `dist` and tested (D-021 to D-024). Com
 - The user's task `wimback حیح` was moved to `AWBack حیح` with the new program. GitHub repo and the `projects` registry were renamed.
 
 ## Next steps
-1. Push. Then the folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
+1. The folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
    window (tasks hold the full path), and fix the path in the `projects` registry.
 2. User opens `dist\AWBack-gui.exe`; the list of backups made with the old name must still be there.
 3. User sets up the folder backup that Acronis does now (7 days, 15:01 daily), then takes the first backup of C (about 470 GB, NTFS or exFAT).
@@ -48,6 +48,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 6d860c7 2026-12-28 Add a Persian window to the recovery disk · 11 uncommitted
+**Git:** main · 88c7c17 2026-12-28 Add a menu for each backup, an exclusion list, retry, rename, move an… · 1 uncommitted
 **Last log entry:** 2026-12-28 11:46 · main@6d860c7 · Acronis-like menu, exclusions with + and -, cards, retry, shutdown, rename, move, delete
 <!-- auto:end -->
