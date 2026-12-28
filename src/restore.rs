@@ -5,6 +5,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
 use std::ffi::OsStr;
 use std::path::PathBuf;
+use std::process::Command;
 
 const SYSTEM_HIVE: &str = r"Windows\System32\config\SYSTEM";
 
@@ -105,8 +106,30 @@ pub fn restore(args: RestoreArgs) -> Result<()> {
     Ok(())
 }
 
+/// Lets the user open drives that are locked by BitLocker, since the backup may be on one.
+fn unlock_drives() -> Result<()> {
+    for v in disk::volumes() {
+        while disk::is_locked(v.letter) {
+            println!("Drive {}: is locked by BitLocker.", v.letter);
+            let answer = ask("Its 48-digit recovery key, P to type its password, or Enter to skip it:")?;
+            let drive = format!("{}:", v.letter);
+            let result = match answer.as_str() {
+                "" => break,
+                // manage-bde asks for the password itself and does not show it.
+                "p" | "P" => Command::new("manage-bde").args(["-unlock", &drive, "-Password"]).status().map(drop).map_err(Into::into),
+                key => tool("manage-bde", &["-unlock", &drive, "-RecoveryPassword", key]),
+            };
+            if let Err(e) = result {
+                println!("{e:#}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Looks for wimback files in the root and first-level folders of every drive.
 fn choose_image() -> Result<PathBuf> {
+    unlock_drives()?;
     let mut found = vec![];
     for v in disk::volumes().iter().filter(|v| !v.fs.is_empty()) {
         let root = PathBuf::from(format!(r"{}:\", v.letter));

@@ -4,17 +4,18 @@ const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 
 const DAYS = [["SAT", "شنبه"], ["SUN", "یکشنبه"], ["MON", "دوشنبه"], ["TUE", "سه‌شنبه"], ["WED", "چهارشنبه"], ["THU", "پنجشنبه"], ["FRI", "جمعه"]];
+const EVENTS = [["connect", "وصل شدن دیسک"], ["logon", "ورود به ویندوز"], ["lock", "قفل شدن رایانه"]];
 const LATE_AFTER_DAYS = 7;
 const ERASE_WORD = "پاک شود";
 
 const DRIVE_PLAN = {
   drive: true, id: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, keepFirst: false, maxGb: null, compact: false, verify: true,
-  repeat: "", times: ["20:00"], every: null, days: [], date: null, wake: true, last: "",
+  repeat: "", times: ["20:00"], every: null, days: [], date: null, wake: true, on: [], before: "", after: "", last: "",
 };
 const FOLDER_PLAN = { ...DRIVE_PLAN, drive: false, id: "", keep: 7, keepDays: true, compact: true };
 
 // Kept between runs. `last` is the time of the newest backup, to be shown while its disk is not connected.
-const plans = JSON.parse(localStorage.plans ?? "null") ?? [firstPlan()];
+const plans = JSON.parse(localStorage.plans ?? "null")?.map((p) => ({ ...DRIVE_PLAN, ...p })) ?? [firstPlan()];
 let plan = plans.find((p) => p.id === localStorage.plan) ?? plans[0];
 
 /** Version 0.1.0 had one backup, of a drive. */
@@ -170,6 +171,7 @@ const failureOf = (run) => run?.[1].match(/^FAILED: (.*)/)?.[1];
 
 function scheduleText(p) {
   if (!p.repeat) return "زمان‌بندی خاموش است";
+  if (p.repeat === "event") return `هنگام ${EVENTS.filter(([event]) => p.on.includes(event)).map(([, persian]) => persian).join(" یا ")}، روزی یک بار`;
   const days = { day: "هر روز", month: `روز ${number.format(p.date)} هر ماه میلادی` }[p.repeat]
     ?? DAYS.filter(([short]) => p.days.includes(short)).map(([, persian]) => persian).join("، ");
   const times = p.times.map(persianDigits).join(" و ");
@@ -523,9 +525,9 @@ function renderSettings() {
   const kind = document.querySelector("#set-kind .choices");
   kind.hidden = !draft.isNew;
   choices(kind, "radio", [["folders", "چند پوشه"], ["drive", "کل یک درایو"]], (value) => ofFolders === (value === "folders"), (value) => {
-    const { to, exclude, repeat, times, every, days, date, wake } = draft;
+    const { to, exclude, repeat, times, every, days, date, wake, on, before, after } = draft;
     const base = value === "drive" ? { ...DRIVE_PLAN, id: driveLetters()[0] ?? "C" } : FOLDER_PLAN;
-    draft = { ...structuredClone(base), to, exclude, repeat, times, every, days, date, wake, isNew: true };
+    draft = { ...structuredClone(base), to, exclude, repeat, times, every, days, date, wake, on, before, after, isNew: true };
   });
   $("set-drive").hidden = ofFolders || !draft.isNew;
   options($("set-drive").lastElementChild, driveLetters().map((letter) => [letter, `${letter}:`]), draft.id);
@@ -542,12 +544,22 @@ function renderSettings() {
   $("set-to").firstElementChild.textContent = draft.to || "انتخاب پوشه…";
   $("set-to").firstElementChild.dir = draft.to ? "ltr" : "rtl";
 
-  choices($("set-repeat"), "radio", [["", "خاموش"], ["day", "هر روز"], ["week", "روزهای هفته"], ["month", "ماهی یک روز"]],
+  choices($("set-repeat"), "radio", [["", "خاموش"], ["day", "هر روز"], ["week", "روزهای هفته"], ["month", "ماهی یک روز"], ["event", "با رویداد"]],
     (value) => draft.repeat === value, (value) => {
       draft.repeat = value;
       draft.date = value === "month" ? 1 : null;
       if (value !== "week") draft.days = [];
+      draft.on = value === "event" ? ["connect"] : [];
     });
+  const byEvent = draft.repeat === "event";
+  $("set-events").hidden = !byEvent;
+  choices($("set-events"), "checkbox", EVENTS, (event) => draft.on.includes(event), (event, on) => {
+    draft.on = on ? [...draft.on, event] : draft.on.filter((e) => e !== event);
+  });
+  $("set-pace").parentElement.hidden = $("set-wake").parentElement.hidden = byEvent;
+  $("when-hint").textContent = byEvent
+    ? "روزی یک پشتیبان گرفته می‌شود. اگر دیسک پشتیبان وصل نباشد کاری انجام نمی‌شود و پیامی هم نمی‌آید."
+    : "پشتیبان وقتی گرفته می‌شود که وارد ویندوز شده باشید. اگر رایانه سر ساعت خاموش باشد، پس از روشن شدن انجام می‌شود.";
   $("set-when").hidden = !draft.repeat;
   $("set-days").hidden = draft.repeat !== "week";
   choices($("set-days"), "checkbox", DAYS, (day) => draft.days.includes(day), (day, on) => {
@@ -573,6 +585,8 @@ function renderSettings() {
   $("set-exclude").nextElementSibling.textContent = ofFolders
     ? "هر خط یک نام، مثل \u2066*.tmp\u2069 یا node_modules. اگر فقط یک پوشه دارید، مسیر کامل هم می‌شود نوشت."
     : "هر خط یک نام مثل \u2066*.tmp\u2069، یا یک مسیر. فایل‌های موقت خود ویندوز (pagefile، hiberfil و سطل بازیافت) هیچ‌وقت ذخیره نمی‌شوند.";
+  $("set-before").value = draft.before;
+  $("set-after").value = draft.after;
   $("remove-plan").hidden = !!draft.isNew;
   $("save-plan").disabled = $("remove-plan").disabled = !!job;
 }
@@ -599,7 +613,8 @@ function problemOf(p) {
   if (!p.to) return "جای ذخیره پشتیبان را انتخاب کنید.";
   if (p.maxGb != null && !(Number.isInteger(p.maxGb) && p.maxGb > 0)) return "سقف حجم را با یک عدد مثل ۵۰ بنویسید، یا خالی بگذارید.";
   if (p.repeat === "week" && !p.days.length) return "دست‌کم یک روز هفته را انتخاب کنید.";
-  if (p.repeat && !p.times.every(timeIn)) return "ساعت را مثل 20:30 بنویسید.";
+  if (p.repeat === "event" && !p.on.length) return "دست‌کم یک رویداد را انتخاب کنید.";
+  if (p.repeat && !p.on.length && !p.times.every(timeIn)) return "ساعت را مثل 20:30 بنویسید.";
   return null;
 }
 
@@ -666,6 +681,8 @@ $("set-max").oninput = () => (draft.maxGb = $("set-max").value.trim() ? Number(l
 $("set-compact").onchange = () => (draft.compact = $("set-compact").checked);
 $("set-verify").onchange = () => (draft.verify = $("set-verify").checked);
 $("set-exclude").oninput = () => (draft.exclude = $("set-exclude").value.split("\n").map((line) => line.trim()).filter(Boolean));
+$("set-before").oninput = () => (draft.before = $("set-before").value.trim());
+$("set-after").oninput = () => (draft.after = $("set-after").value.trim());
 $("suggest").onclick = () => {
   draft.exclude = [...new Set([...draft.exclude, ...suggested()])];
   renderSettings();

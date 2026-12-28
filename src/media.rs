@@ -1,4 +1,4 @@
-use crate::{confirm_erase, disk, drive_of, system_letter, wim};
+use crate::{confirm_erase, disk, drive_of, system_letter, tool, wim};
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::io::Write;
@@ -60,15 +60,44 @@ fn write_media(winpe: &Path, root: &Path) -> Result<()> {
     if status.code().is_none_or(|c| c >= 8) {
         bail!("robocopy failed ({status})");
     }
-    fs::create_dir_all(root.join("sources"))?;
-    let boot = root.join(r"sources\boot.wim");
-    fs::copy(winpe.join(r"en-us\winpe.wim"), &boot)?;
-
-    let startnet = std::env::temp_dir().join("wimback-startnet.cmd");
-    fs::write(&startnet, STARTNET)?;
-    let result = add_program(&boot, &startnet);
-    let _ = fs::remove_file(&startnet);
+    // Made on this computer's disk, because USB disks are slow.
+    let work = std::env::temp_dir().join(format!("wimback-usb-{}", std::process::id()));
+    fs::create_dir_all(work.join("mount"))?;
+    let result = make_boot_image(winpe, &work).and_then(|boot| {
+        println!("Copying the boot image...");
+        fs::create_dir_all(root.join("sources"))?;
+        fs::copy(boot, root.join(r"sources\boot.wim"))?;
+        Ok(())
+    });
+    let _ = fs::remove_dir_all(&work);
     result
+}
+
+fn make_boot_image(winpe: &Path, work: &Path) -> Result<PathBuf> {
+    let (boot, startnet) = (work.join("boot.wim"), work.join("startnet.cmd"));
+    fs::copy(winpe.join(r"en-us\winpe.wim"), &boot)?;
+    add_bitlocker(winpe, &boot, &work.join("mount"))?;
+    fs::write(&startnet, STARTNET)?;
+    add_program(&boot, &startnet)?;
+    Ok(boot)
+}
+
+/// Without these packages WinPE cannot open a backup disk that is encrypted with BitLocker.
+fn add_bitlocker(winpe: &Path, boot: &Path, mount: &Path) -> Result<()> {
+    println!("Adding BitLocker to WinPE, which takes a few minutes...");
+    let (boot, mount) = (boot.display(), mount.display());
+    let mount_dir = format!("/MountDir:{mount}");
+    tool("dism", &["/Mount-Image", &format!("/ImageFile:{boot}"), "/Index:1", &mount_dir])?;
+    let packages = ["WinPE-WMI.cab", r"en-us\WinPE-WMI_en-us.cab", "WinPE-SecureStartup.cab", r"en-us\WinPE-SecureStartup_en-us.cab"];
+    let result = packages.iter().try_for_each(|package| {
+        let path = winpe.join("WinPE_OCs").join(package);
+        tool("dism", &[&*format!("/Image:{mount}"), "/Add-Package", &format!("/PackagePath:{}", path.display())])
+    });
+    let result = result.and_then(|_| tool("dism", &["/Unmount-Image", &mount_dir, "/Commit"]));
+    if result.is_err() {
+        let _ = tool("dism", &["/Unmount-Image", &mount_dir, "/Discard"]);
+    }
+    result.context("could not add BitLocker to WinPE")
 }
 
 fn add_program(boot: &Path, startnet: &Path) -> Result<()> {

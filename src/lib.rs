@@ -116,6 +116,15 @@ pub struct BackupArgs {
     /// Show a message in Windows if the backup fails; scheduled runs do
     #[arg(long)]
     notify: bool,
+    /// Command to run before the backup, such as a database dump; if it fails, there is no backup
+    #[arg(long)]
+    before: Option<String>,
+    /// Command to run after the backup, also when the backup or the command before it failed
+    #[arg(long)]
+    after: Option<String>,
+    /// Do nothing if the backup disk is not connected or today's backup is done; runs of `schedule --on` do
+    #[arg(long)]
+    if_due: bool,
 }
 
 impl BackupArgs {
@@ -128,8 +137,11 @@ impl BackupArgs {
 #[derive(Args)]
 pub struct When {
     /// Start time, HH:MM; repeat it for more runs a day
-    #[arg(long, required = true, value_parser = parse_time)]
+    #[arg(long, required_unless_present = "on", value_parser = parse_time)]
     time: Vec<String>,
+    /// Run on an event instead of at a time, at most once a day; repeatable
+    #[arg(long, conflicts_with_all = ["time", "every", "day", "date", "wake"])]
+    on: Vec<Event>,
     /// Run again every so many hours after the start time
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=12))]
     every: Option<u32>,
@@ -171,6 +183,16 @@ pub enum Day {
     Thu,
     Fri,
     Sat,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum Event {
+    /// A disk was connected
+    Connect,
+    /// You signed in
+    Logon,
+    /// The computer was locked
+    Lock,
 }
 
 fn parse_time(s: &str) -> Result<String, String> {

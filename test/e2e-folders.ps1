@@ -15,7 +15,16 @@ function Invoke-Exe([string[]]$a, [string]$answer = 'no') {
     Write-Log "wimback $a -> $code"
     $out -split '[\r\n]+' | Where-Object { $_.Trim() -and $_ -notmatch '% ?\)? ?done' } | Select-Object -Last 8 | Out-File $log -Append -Encoding utf8
 }
+# Windows PowerShell does not escape quotes in arguments, so here it is done for it.
+function Invoke-Native([string[]]$a) {
+    $line = ($a | ForEach-Object { '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }) -join ' '
+    $p = Start-Process $exe $line -Wait -PassThru -NoNewWindow -RedirectStandardOutput "$Work\o.txt" -RedirectStandardError "$Work\e.txt"
+    $script:code = $p.ExitCode
+    $script:out = (Get-Content "$Work\o.txt", "$Work\e.txt" -Encoding utf8) -join "`n"
+    Write-Log "wimback $line -> $code"
+}
 $vhd = Join-Path $Work 'src.vhd'
+$vhd2 = Join-Path $Work 'other.vhd'
 $task = 'wimback WbTest'
 $pcLog = "$env:ProgramData\wimback\wimback.log"
 Add-Type -Namespace Wb -Name Win -MemberDefinition @'
@@ -57,6 +66,13 @@ try {
     Assert-That 'content of the open file' ((Get-Content "$Work\out\$s\b\locked.db") -eq 'open')
     $lock.Close()
 
+    # From here on every connected disk starts a run. There is a backup of today, so it changes nothing.
+    Invoke-Exe (@('schedule') + $plan + '--on=connect', '--on=logon', '--on=lock')
+    Assert-That 'task for events created' ($code -eq 0 -and (Get-ScheduledTask $task).Triggers.Count -eq 3 -and (Get-ScheduledTask $task).Actions.Arguments -match '--if-due$')
+    "create vdisk file=`"$vhd2`" maximum=20 type=fixed`nselect vdisk file=`"$vhd2`"`nattach vdisk" | Out-File "$Work\dp.txt" -Encoding ascii
+    $attached = Get-Date
+    diskpart /s "$Work\dp.txt" | Out-Null
+
     # The big file is replaced, so the space of the first backup has to come back.
     (New-Object Random 2).NextBytes($data); [IO.File]::WriteAllBytes("${s}:\b\big.bin", $data)
     Invoke-Exe (@('backup') + $plan + '--keep=1', '--compact')
@@ -89,6 +105,25 @@ try {
     Assert-That 'a message is shown' (Test-Message)
     Invoke-Exe ($noDisk + '--notify')
     Assert-That 'one message a day is enough' (-not (Test-Message))
+    $lines = @(Get-Content $pcLog).Count
+    Invoke-Exe ($noDisk + '--if-due'); Assert-That 'a run on an event needs the backup disk' ($code -eq 0 -and @(Get-Content $pcLog).Count -eq $lines)
+    Invoke-Exe (@('backup') + $plan + '--if-due'); Assert-That 'a run on an event is made once a day' ($code -eq 0 -and @(Get-Content $pcLog).Count -eq $lines)
+
+    # Commands. The quotes and the & have to reach cmd as they are.
+    Start-Sleep 1
+    $before = "--before=echo `"a & b`">`"${s}:\b\dump 1.txt`""; $after = "--after=echo done>`"$Work\after 1.txt`""
+    Invoke-Native (@('backup') + $plan + $before + $after)
+    Assert-That 'both commands ran' ($code -eq 0 -and (Test-Path "$Work\after 1.txt"))
+    Invoke-Exe @('list', $wim); $newest = ($out -split "`n").Count
+    Invoke-Exe @('extract', $wim, "--index=$newest", "--to=$Work\dump", "\$s\b\dump 1.txt")
+    Assert-That 'the backup has what the first command wrote' ((Get-ChildItem "$Work\dump" -Recurse -File | Get-Content) -eq '"a & b"')
+    Remove-Item "$Work\after 1.txt"
+    Invoke-Native (@('backup') + $plan + '--before=exit 3' + $after)
+    Assert-That 'no backup after a failed command, but the second one ran' ($code -ne 0 -and $out -match 'before the backup failed' -and (Test-Path "$Work\after 1.txt"))
+    Invoke-Exe @('list', $wim); Assert-That 'no backup was added' (($out -split "`n").Count -eq $newest)
+    Start-Sleep 1
+    Invoke-Native (@('backup') + $plan + '--after=exit 4')
+    Assert-That 'a failed second command is reported' ($code -ne 0 -and (Get-Content $pcLog -Encoding utf8 | Select-Object -Last 1) -match 'FAILED: the backup is good, but the command after it failed: exit code: 4$')
 
     Invoke-Exe @('backup', "--to=${s}:\b\x", '--name=WbTest', "--folder=${s}:\b"); Assert-That 'refuses a destination inside a source folder' ($code -ne 0 -and -not (Test-Path "${s}:\b\x"))
     Invoke-Exe (@('backup') + $plan + "--exclude=${s}:\b\Temp"); Assert-That 'refuses a path with several folders' ($code -ne 0)
@@ -103,6 +138,9 @@ try {
     Assert-That 'drive restore' ($code -eq 0 -and (Test-Path "${s}:\other\no.txt") -and (Test-Path "${s}:\a\$fa x\skip.tmp"))
     Assert-That 'only the named path was left out' ((Test-Path "${s}:\b\Temp") -and -not (Test-Path "${s}:\b\Temp\t.txt"))
 
+    while (((Get-Date) - $attached).TotalSeconds -lt 45) { Start-Sleep 1 }
+    $info = Get-ScheduledTaskInfo $task
+    Assert-That "the connected disk started the task ($($info.LastTaskResult))" ($info.LastRunTime -gt $attached.AddSeconds(-1) -and $info.LastTaskResult -eq 0)
     Invoke-Exe (@('schedule') + $plan + '--time=03:00', '--time=15:01', '--day=SAT', '--day=TUE', '--wake')
     Assert-That 'task created' ($code -eq 0 -and (Get-ScheduledTask $task).Triggers.Count -eq 2 -and (Get-ScheduledTask $task).Settings.WakeToRun)
     Invoke-Exe @('unschedule', '--name=WbTest')
@@ -110,8 +148,10 @@ try {
     Assert-That 'no temporary files left' (-not (Get-ChildItem $env:TEMP -Filter 'wimback-*.txt') -and -not (Get-ChildItem $env:TEMP -Filter 'wimback-*.xml'))
 } catch { $script:failed++; Write-Log "ERROR $_ $($_.ScriptStackTrace)" }
 finally {
-    Dismount-DiskImage $vhd -ErrorAction SilentlyContinue | Out-Null
-    Remove-Item $vhd -ErrorAction SilentlyContinue
+    foreach ($file in $vhd, $vhd2) {
+        Dismount-DiskImage $file -ErrorAction SilentlyContinue | Out-Null
+        Remove-Item $file -ErrorAction SilentlyContinue
+    }
     if ($s -and (Test-Path $pcLog)) {
         $lines = @(Get-Content $pcLog -Encoding utf8 | Where-Object { $_ -notmatch "^\S+ \S+ (WbTest|$s): " })
         [IO.File]::WriteAllLines($pcLog, $lines)

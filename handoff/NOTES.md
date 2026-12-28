@@ -30,3 +30,9 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 ### N-006 · 2026-12-28 · GUI test over CDP: wait for the real page
 - connect to the target whose url contains tauri.localhost and wait until #headline is filled; the first about:blank target is replaced and commands to it never answer
 - tags: gui, test
+
+### N-007 · 2026-12-28 · dism and other hive tools in a test from the Claude app
+- register a scheduled task with RunLevel Highest from an elevated script: it runs outside the app, where dism /Mount-Image works (see N-001)
+- vmcli needs full Windows paths for the .vmx, or it says the VM is offline
+- manage-bde -lock fails in WinPE; reboot the VM to get a locked disk again
+- tags: test, vm, bitlocker

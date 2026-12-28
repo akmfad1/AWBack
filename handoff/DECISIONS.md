@@ -60,3 +60,17 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - decision: while over --max-size: compact, then remove the oldest, repeat; stops if compact fails; the newest (and the first with --keep-first) stay
 - why: if there is no room for the rewrite, removing backups would lose versions on each run without making the file smaller
 - tags: retention
+
+### D-013 · 2026-12-28 · Event schedules replace the times and run once a day
+- decision: schedule --on connect|logon|lock instead of --time; the task passes --if-due, which quietly does nothing without the backup disk or after a good backup of today
+- why: a connected disk is mostly not the backup disk, and lock happens many times a day; mixing with times would need the task to know which trigger fired
+- connect = event 1006 of Microsoft-Windows-Partition/Diagnostic with Capacity != 0 (0 means removed), 30 s delay
+- cost: a disk that is never connected gives no message; the window turns amber after 7 days
+- replaces that part of D-010
+- tags: schedule, acronis
+
+### D-014 · 2026-12-28 · --before stops the backup on failure, --after always runs
+- decision: a failed --before means no backup; --after runs also after a failure, so that it can start again what --before stopped; a failed --after is reported as FAILED, but the day counts as done
+- the command itself is not written to the logs because it can hold a password; only its exit code is
+- cancel in the window kills the program, so --after does not run then
+- tags: commands, acronis

@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 use std::ffi::c_void;
 use std::process::Command;
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{CloseHandle, FVE_E_LOCKED_VOLUME, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::*;
@@ -185,6 +185,11 @@ pub fn find_volume(letter: char) -> Result<Volume> {
         bail!("drive {letter}: was not found");
     }
     Ok(read_volume(letter))
+}
+
+/// True for a drive that BitLocker has not opened yet.
+pub fn is_locked(letter: char) -> bool {
+    std::fs::read_dir(format!(r"{letter}:\")).is_err_and(|e| e.raw_os_error() == Some(FVE_E_LOCKED_VOLUME))
 }
 
 fn read_volume(letter: char) -> Volume {

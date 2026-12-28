@@ -162,6 +162,10 @@ struct Plan {
     #[serde(default)]
     max_gb: Option<u32>,
     verify: bool,
+    before: String,
+    after: String,
+    /// Events that start a backup, instead of the times.
+    on: Vec<String>,
     times: Vec<String>,
     every: Option<u32>,
     days: Vec<String>,
@@ -188,11 +192,17 @@ impl Plan {
         list.extend(self.compact.then(|| "--compact".into()));
         list.extend(self.max_gb.map(|gb| format!("--max-size={}", gb * 1024).into()));
         list.extend((!self.verify).then(|| "--no-verify".into()));
+        list.extend((!self.before.is_empty()).then(|| format!("--before={}", self.before).into()));
+        list.extend((!self.after.is_empty()).then(|| format!("--after={}", self.after).into()));
         list
     }
 
     fn schedule_args(&self) -> Vec<OsString> {
         let mut list = self.args("schedule");
+        if !self.on.is_empty() {
+            list.extend(self.on.iter().map(|event| format!("--on={event}").into()));
+            return list;
+        }
         list.extend(self.times.iter().map(|time| format!("--time={time}").into()));
         list.extend(self.every.map(|hours| format!("--every={hours}").into()));
         list.extend(self.days.iter().map(|day| format!("--day={day}").into()));

@@ -1,10 +1,10 @@
-use crate::{BackupArgs, When, disk, drive_of, tool, wim};
+use crate::{BackupArgs, Event, When, disk, drive_of, tool, wim};
 use anyhow::{Context, Error, Result, bail};
 use std::ffi::OsString;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf, absolute};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Instant;
 use windows_sys::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSendMessageW,
@@ -31,11 +31,15 @@ const NEVER_NEEDED: &str = r"
 \Windows\CSC
 ";
 
+/// Start of the error when only the command after the backup failed.
+const GOOD: &str = "the backup is good, but the command after it failed";
+
 pub fn backup(args: &BackupArgs) -> Result<()> {
-    let result = check(args).and_then(|_| {
-        std::fs::create_dir_all(&args.to)?;
-        create(args)
-    });
+    if args.if_due && !(connected(&args.to) && is_due(&runs(&args.id()), &now())) {
+        println!("Nothing to do: the backup disk is not connected, or today's backup is done.");
+        return Ok(());
+    }
+    let result = create_with_commands(args);
     let line = match &result {
         Ok(summary) => format!("OK, {summary}"),
         Err(e) => format!("FAILED: {e:#}").replace(['\r', '\n'], " "),
@@ -61,6 +65,37 @@ pub fn backup(args: &BackupArgs) -> Result<()> {
     logged.context("the backup is good, but the log was not written")
 }
 
+/// False if there was a good backup today.
+fn is_due(runs: &[(String, String)], now: &str) -> bool {
+    !runs.iter().any(|(time, outcome)| time[..10] == now[..10] && (!failed(outcome) || outcome.contains(GOOD)))
+}
+
+fn create_with_commands(args: &BackupArgs) -> Result<String> {
+    check(args)?;
+    std::fs::create_dir_all(&args.to)?;
+    let run = |command: &Option<String>| command.as_deref().map_or(Ok(()), shell);
+    let result = run(&args.before).context("the command before the backup failed").and_then(|_| create(args));
+    // It may have to start again what the first command stopped, so it always runs.
+    let after = run(&args.after).context(GOOD);
+    if let (Err(_), Err(e)) = (&result, &after) {
+        println!("WARNING: the command after the backup failed too: {}", e.root_cause());
+    }
+    let summary = result?;
+    after?;
+    Ok(summary)
+}
+
+fn shell(command: &str) -> Result<()> {
+    println!("Running: {command}");
+    // cmd removes the outer quotes and keeps the rest as it is. Without input, nothing can wait for a key.
+    let status = Command::new("cmd").args(["/D", "/S", "/C"]).raw_arg(format!("\"{command}\"")).stdin(Stdio::null()).status()?;
+    if !status.success() {
+        // Without the command, which could hold a password: this text goes into the logs.
+        bail!("{status}");
+    }
+    Ok(())
+}
+
 const LOG: &str = "wimback.log";
 
 fn log_folder() -> PathBuf {
@@ -80,7 +115,11 @@ pub fn connected(to: &Path) -> bool {
 /// would keep the next backup from starting.
 fn tell(args: &BackupArgs, error: &Error) {
     let reason = if connected(&args.to) { format!("{error:#}") } else { "دیسک پشتیبان وصل نیست.".into() };
-    let text = format!("پشتیبان «{}» گرفته نشد.\n\n{reason}\n\nبرای تلاش دوباره wimback را باز کنید.", args.id());
+    let text = if reason.starts_with(GOOD) {
+        format!("پشتیبان «{}» گرفته شد، ولی دستور پس از آن ناموفق بود.\n\n{reason}", args.id())
+    } else {
+        format!("پشتیبان «{}» گرفته نشد.\n\n{reason}\n\nبرای تلاش دوباره wimback را باز کنید.", args.id())
+    };
     let (title, text) = (disk::wide("wimback"), disk::wide(&text));
     let bytes = |s: &[u16]| (s.len() * 2) as u32;
     let mut answer = 0;
@@ -354,6 +393,19 @@ pub fn schedule(args: &BackupArgs, when: &When) -> Result<()> {
     Ok(())
 }
 
+/// An argument in quotes, the way Windows programs read it: backslashes are special only before a quote.
+fn quoted(arg: &str) -> String {
+    let (mut line, mut backslashes) = (String::from("\""), 0);
+    for c in arg.chars() {
+        if c == '"' {
+            line += &"\\".repeat(backslashes + 1);
+        }
+        backslashes = if c == '\\' { backslashes + 1 } else { 0 };
+        line.push(c);
+    }
+    line + &"\\".repeat(backslashes) + "\""
+}
+
 /// The command line that repeats this backup.
 fn command_line(args: &BackupArgs) -> Result<String> {
     let mut line = format!("backup --notify \"--to={}\"", full_path(&args.to)?);
@@ -365,8 +417,7 @@ fn command_line(args: &BackupArgs) -> Result<String> {
         line += &format!(" \"--folder={}\"", full_path(folder)?);
     }
     for pattern in &args.exclude {
-        // A backslash before the quote would escape it.
-        line += &format!(" \"--exclude={}\"", pattern.trim_end_matches('\\'));
+        line += &format!(" {}", quoted(&format!("--exclude={pattern}")));
     }
     match args.keep_days {
         Some(days) => line += &format!(" --keep-days={days}"),
@@ -384,8 +435,20 @@ fn command_line(args: &BackupArgs) -> Result<String> {
     if args.no_verify {
         line += " --no-verify";
     }
+    for (option, command) in [("before", &args.before), ("after", &args.after)] {
+        if let Some(command) = command {
+            line += &format!(" {}", quoted(&format!("--{option}={command}")));
+        }
+    }
     Ok(line)
 }
+
+/// Windows logs this event for every connected disk, and with capacity 0 for a removed one. The delay
+/// gives the drive time to appear.
+const DISK_CONNECTED: &str = "<EventTrigger><Subscription>\
+    &lt;QueryList&gt;&lt;Query&gt;&lt;Select Path=\"Microsoft-Windows-Partition/Diagnostic\"&gt;\
+    *[System[EventID=1006]][EventData[Data[@Name='Capacity']!='0']]\
+    &lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription><Delay>PT30S</Delay></EventTrigger>";
 
 fn task_xml(args: &BackupArgs, when: &When) -> Result<String> {
     const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -411,6 +474,12 @@ fn task_xml(args: &BackupArgs, when: &When) -> Result<String> {
             "<CalendarTrigger>{repeat}<StartBoundary>{today}T{time}:00</StartBoundary>{days}</CalendarTrigger>"
         )
     };
+    let on = |event: &Event| match event {
+        Event::Connect => DISK_CONNECTED,
+        Event::Logon => "<LogonTrigger><Delay>PT1M</Delay></LogonTrigger>",
+        Event::Lock => "<SessionStateChangeTrigger><StateChange>SessionLock</StateChange></SessionStateChangeTrigger>",
+    };
+    let if_due = if when.on.is_empty() { "" } else { " --if-due" };
     Ok(format!(
         "\u{feff}<?xml version=\"1.0\" encoding=\"UTF-16\"?>
 <Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">
@@ -430,10 +499,10 @@ fn task_xml(args: &BackupArgs, when: &When) -> Result<String> {
     <Arguments>{arguments}</Arguments>
   </Exec></Actions>
 </Task>",
-        triggers = when.time.iter().map(trigger).collect::<String>(),
+        triggers = when.time.iter().map(trigger).chain(when.on.iter().map(|e| on(e).to_string())).collect::<String>(),
         wake = when.wake,
         exe = escape(std::env::current_exe()?.display().to_string()),
-        arguments = escape(command_line(args)?),
+        arguments = escape(command_line(args)? + if_due),
     ))
 }
 
@@ -472,13 +541,34 @@ mod tests {
             max_size: None,
             no_verify: false,
             notify: false,
+            before: None,
+            after: None,
+            if_due: false,
         }
+    }
+
+    #[test]
+    fn events_run_once_a_day() {
+        let run = |time: &str, outcome: &str| (time.to_string(), outcome.to_string());
+        let today = "2026-12-28 15:00:00";
+        let failed_after = format!("FAILED: {GOOD}: x");
+        assert!(is_due(&[], today));
+        assert!(is_due(&[run("2026-12-27 23:59:59", "OK, 1 s"), run("2026-12-28 09:00:00", "FAILED: x")], today));
+        assert!(!is_due(&[run("2026-12-28 09:00:00", "OK, 1 s"), run("2026-12-28 10:00:00", "FAILED: x")], today));
+        assert!(!is_due(&[run("2026-12-28 09:00:00", &failed_after)], today));
+        let when = When { time: vec![], on: vec![Event::Connect], every: None, day: vec![], date: None, wake: false };
+        assert!(task_xml(&args(), &when).unwrap().contains("--keep=3 --if-due<"));
+    }
+
+    #[test]
+    fn quotes_survive_the_command_line() {
+        assert_eq!(quoted(r#"a "b\" c\"#), r#""a \"b\\\" c\\""#);
     }
 
     #[test]
     fn task_repeats_the_backup() {
         let mut args = args();
-        let weekly = When { time: vec!["20:15".into()], every: None, day: vec![Day::Fri, Day::Sat], date: None, wake: true };
+        let weekly = When { time: vec!["20:15".into()], on: vec![], every: None, day: vec![Day::Fri, Day::Sat], date: None, wake: true };
         let xml = task_xml(&args, &weekly).unwrap();
         assert!(xml.contains(r#"backup --notify "--to=E:\A &amp; B" --source=C --keep=3<"#));
         assert!(xml.contains("T20:15:00</StartBoundary>") && xml.contains("<Friday /><Saturday />"));
@@ -490,7 +580,7 @@ mod tests {
         args.max_size = Some(2048);
         assert_eq!(
             command_line(&args).unwrap(),
-            r#"backup --notify "--to=E:\A & B" "--name=My files" "--folder=D:\a b" "--exclude=*.tmp" "--exclude=D:\a b\c" --keep-days=7 --keep-first --max-size=2048"#
+            r#"backup --notify "--to=E:\A & B" "--name=My files" "--folder=D:\a b" "--exclude=*.tmp" "--exclude=D:\a b\c\\" --keep-days=7 --keep-first --max-size=2048"#
         );
     }
 

@@ -99,6 +99,7 @@
           <div id="set-repeat" class="choices"></div>
           <div id="set-when">
             <div id="set-days" class="choices"></div>
+            <div id="set-events" class="choices"></div>
             <label id="set-date" class="line">روز <select class="field"></select> هر ماه میلادی</label>
             <div class="line">
               <select id="set-pace" class="field" aria-label="تعداد اجرا در روز"></select>
@@ -106,7 +107,7 @@
               <label>و ساعت <input id="time-2" class="field time" inputmode="numeric" maxlength="5" dir="ltr"></label>
             </div>
             <label class="check"><input type="checkbox" id="set-wake">اگر رایانه در حالت خواب بود، بیدارش کن</label>
-            <p class="hint">پشتیبان وقتی گرفته می‌شود که وارد ویندوز شده باشید. اگر رایانه سر ساعت خاموش باشد، پس از روشن شدن انجام می‌شود.</p>
+            <p id="when-hint" class="hint"></p>
           </div>
         </fieldset>
         <fieldset class="set">
@@ -130,6 +131,12 @@
           <textarea id="set-exclude" class="field" dir="ltr" rows="5" spellcheck="false" aria-label="فایل‌ها و پوشه‌هایی که ذخیره نمی‌شوند"></textarea>
           <p class="hint"></p>
           <button id="suggest" class="quiet">افزودن موارد پیشنهادی</button>
+        </fieldset>
+        <fieldset class="set">
+          <legend>دستور پیش و پس از کار</legend>
+          <label class="line">پیش از پشتیبان <input id="set-before" class="field command" dir="ltr" spellcheck="false" autocomplete="off"></label>
+          <label class="line">پس از پشتیبان <input id="set-after" class="field command" dir="ltr" spellcheck="false" autocomplete="off"></label>
+          <p class="hint">اختیاری؛ مثلاً برای گرفتن خروجی از پایگاه داده. اگر دستور اول ناموفق شود پشتیبان گرفته نمی‌شود. دستور دوم همیشه اجرا می‌شود، مگر کار را لغو کنید. هر دو با دسترسی مدیر اجرا می‌شوند.</p>
         </fieldset>
       </div>
       <div class="bar">
