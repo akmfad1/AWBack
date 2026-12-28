@@ -36,14 +36,15 @@ function usePlan(next) {
   folder = "\\";
   choose(null);
   draft = null;
-  state = null;
+  state = states.get(plan.id) ?? null;
 }
 
 const planName = (p) => (p.drive ? `${p.id}:` : p.id);
 
 let drives = { volumes: [], disks: [], system: "C" };
-let state = null; // answer of `backups`, or null if there is no destination yet
-let job = null; // { kind, title, done, percent, text, started }
+const states = new Map(); // by the id of a plan: answer of `backups`, or null if there is no destination yet
+let state = null; // the one of `plan`
+let job = null; // { kind, request, after, title, phase, text, percent, done, since, samples }
 let page = "home";
 
 /* ---------- text ---------- */
@@ -135,39 +136,50 @@ const quiet = (text, onclick) => element("button", { className: "quiet", textCon
 
 async function refresh() {
   drives = await invoke("drives");
-  try {
-    state = plan.to ? await invoke("backups", { to: plan.to, id: plan.id }) : null;
-    if (state?.backups.length) plan.last = state.backups.at(-1).name;
-    savePlans();
-  } catch (error) {
-    state = { connected: true, size: 0, backups: [], runs: [], broken: true };
-    failed("فایل پشتیبان خوانده نشد.", error);
-  }
+  await load(plan);
+  if (!states.has(plan.id)) return; // another one was chosen meanwhile
+  state = states.get(plan.id);
   render();
+  for (const p of plans) if (p !== plan) await load(p);
+  savePlans();
+  renderPlans();
 }
 
-/** Colour, headline and detail for the present condition. */
-function status() {
-  if (job) return ["busy", job.title, job.text];
-  if (!state) return ["alarm", "هنوز پشتیبانی ندارید.", "یک دیسک اکسترنال وصل کنید و پوشه‌ای روی آن انتخاب کنید."];
-  if (!state.connected) {
-    const last = plan.last ? `آخرین پشتیبان: ${when(timeOf(plan.last))}.` : "";
-    return ["alarm", "دیسک پشتیبان وصل نیست.", `${last} دیسک را وصل کنید تا نسخه‌ها دیده شوند.`];
+async function load(p) {
+  try {
+    const found = p.to ? await invoke("backups", { to: p.to, id: p.id }) : null;
+    if (found?.backups.length) p.last = found.backups.at(-1).name;
+    states.set(p.id, found);
+  } catch (error) {
+    states.set(p.id, { connected: true, size: 0, backups: [], runs: [], broken: true });
+    if (p === plan) failed("فایل پشتیبان خوانده نشد.", error);
   }
-  if (state.broken) return ["alarm", "فایل پشتیبان خوانده نمی‌شود.", "شاید برنامه دیگری مشغول نوشتن آن است، یا فایل خراب است."];
+}
+
+/** Colour, headline, detail and a short form for the list. */
+function status(p, state) {
+  if (!state) return ["alarm", "هنوز پشتیبانی ندارید.", "یک دیسک اکسترنال وصل کنید و پوشه‌ای روی آن انتخاب کنید.", "راه‌اندازی نشده"];
+  if (!state.connected) {
+    const last = p.last ? `آخرین پشتیبان: ${when(timeOf(p.last))}.` : "";
+    return ["alarm", "دیسک پشتیبان وصل نیست.", `${last} دیسک را وصل کنید تا نسخه‌ها دیده شوند.`, "دیسک وصل نیست"];
+  }
+  if (state.broken) return ["alarm", "فایل پشتیبان خوانده نمی‌شود.", "شاید برنامه دیگری مشغول نوشتن آن است، یا فایل خراب است.", "فایل خوانده نمی‌شود"];
   const newest = state.backups.at(-1);
   const failure = failureOf(state.runs.at(-1));
-  if (failure) return ["alarm", "آخرین پشتیبان ناموفق بود.", failure];
-  if (!newest) return ["alarm", "هنوز پشتیبانی ندارید.", plan.drive ? "اولین بار کل درایو خوانده می‌شود و چند ساعت طول می‌کشد. رایانه را روشن بگذارید." : "اولین بار همه پوشه‌ها خوانده می‌شوند."];
-  const date = timeOf(newest.name);
-  const days = daysAgo(date);
-  const detail = `${when(date)}. ${number.format(state.backups.length)} نسخه در یک فایل ${size(state.size)}ی.`;
+  if (failure) return ["alarm", "آخرین پشتیبان ناموفق بود.", failure, "آخرین اجرا ناموفق بود"];
+  if (!newest) return ["alarm", "هنوز پشتیبانی ندارید.", p.drive ? "اولین بار کل درایو خوانده می‌شود و چند ساعت طول می‌کشد. رایانه را روشن بگذارید." : "اولین بار همه پوشه‌ها خوانده می‌شوند.", "بدون نسخه"];
+  const days = daysAgo(timeOf(newest.name));
   return days > LATE_AFTER_DAYS
-    ? ["late", `${number.format(days)} روز است پشتیبان نگرفته‌اید.`, detail]
-    : ["safe", `${ago(days)} ذخیره شد.`, detail];
+    ? ["late", `${number.format(days)} روز است پشتیبان نگرفته‌اید.`, "", ago(days)]
+    : ["safe", `${ago(days)} ذخیره شد.`, "", `${ago(days)} ذخیره شد`];
 }
 
 const failureOf = (run) => run?.[1].match(/^FAILED: (.*)/)?.[1];
+
+function numbersOf(run) {
+  const numbers = run[1].match(/^OK, (\d+) s, data (\d+), added (\d+), freed (\d+)/)?.slice(1).map(Number);
+  return numbers && { seconds: numbers[0], data: numbers[1], added: numbers[2], freed: numbers[3] };
+}
 
 function scheduleText(p) {
   if (!p.repeat) return "زمان‌بندی خاموش است";
@@ -178,24 +190,54 @@ function scheduleText(p) {
   return p.every ? `${days} از ساعت ${times}، هر ${number.format(p.every)} ساعت` : `${days} ساعت ${times}`;
 }
 
-function renderPlan() {
-  $("plans").replaceChildren(
-    ...plans.map((p) => {
-      const button = element("button", { disabled: !!job, onclick: () => {
-        usePlan(p);
-        refresh();
-      } }, element("bdi", { textContent: planName(p) }));
-      button.setAttribute("aria-pressed", p === plan);
-      return button;
-    }),
-    quiet("+ پشتیبان تازه", () => {
-      draft = { ...structuredClone(FOLDER_PLAN), isNew: true };
-      show("settings");
-    }));
+/** Bars of what each run added, the newest at the right. */
+function spark(runs) {
+  const added = runs.slice(-12).map((run) => numbersOf(run)?.added ?? 0);
+  const top = Math.max(...added, 1);
+  const bars = added.map((bytes, i) => {
+    const height = Math.max(2, (bytes / top) * 28);
+    return `<rect x="${(12 - added.length + i) * 5.2}" y="${30 - height}" width="3.6" height="${height}" rx="1.2"/>`;
+  });
+  return element("span", { className: "spark", innerHTML: `<svg viewBox="0 0 62 30" aria-hidden="true">${bars.join("")}</svg>` });
+}
+
+function renderPlans() {
+  $("plans").replaceChildren(...plans.map((p) => {
+    const known = states.has(p.id);
+    const [tone, , , short] = job && p === plan ? ["busy", , , job.title] : known ? status(p, states.get(p.id)) : ["", , , "…"];
+    const button = element("button", { className: "plan", disabled: !!job, onclick: () => {
+      usePlan(p);
+      if (known) render();
+      if (page === "usb") show("home");
+      else show(page);
+      refresh();
+    } }, element("span", {}, element("strong", {}, element("bdi", { textContent: planName(p), dir: "auto" })), element("small", { textContent: short })),
+      spark(states.get(p.id)?.runs ?? []));
+    button.dataset.tone = tone;
+    if (p === plan) button.setAttribute("aria-current", "true");
+    return element("li", {}, button);
+  }));
+  $("new-plan").disabled = !!job;
+}
+
+function renderDisk() {
+  const volume = plan.to && drives.volumes.find((v) => v.letter === plan.to[0].toUpperCase() && plan.to[1] === ":");
+  $("disk").hidden = !volume;
+  if (!volume) return;
+  const used = volume.size - volume.free;
+  $("disk").querySelector("bdi").textContent = `${volume.letter}:`;
+  $("disk").querySelector("strong").textContent = `${size(volume.free)} خالی`;
+  $("disk").querySelector(".track").style.setProperty("--p", used / volume.size);
+  const [filled, total] = $("disk").lastElementChild.children;
+  filled.textContent = `${size(used)} پر`;
+  total.textContent = `از ${size(volume.size)}`;
+}
+
+function renderSentence() {
   const what = plan.drive
     ? element("span", { textContent: "کل درایو " }, element("bdi", { textContent: planName(plan) }))
     : element("span", { textContent: `${number.format(plan.folders.length)} پوشه`, title: plan.folders.join("\n") });
-  const sentence = document.querySelector(".plan");
+  const sentence = $("sentence");
   sentence.hidden = !plan.to;
   sentence.replaceChildren("از ", what, " در ", element("bdi", { textContent: plan.to, title: plan.to, dir: "ltr" }),
     `، با نگه‌داشتن ${number.format(plan.keep)} ${plan.keepDays ? "روز" : "نسخه"} آخر${plan.maxGb ? ` و سقف ${number.format(plan.maxGb)} گیگابایت` : ""}`);
@@ -206,77 +248,84 @@ function renderPlan() {
 }
 
 function render() {
-  renderPlan();
-  const [colour, headline, detail] = status();
-  root.dataset.state = colour;
+  renderPlans();
+  renderDisk();
+  renderSentence();
+  const [tone, headline, detail, short] = status(plan, state);
+  root.dataset.state = job ? "busy" : tone;
   $("headline").textContent = headline;
   $("detail").textContent = detail;
-  $("detail").dir = !job && detail === failureOf(state?.runs.at(-1)) ? "ltr" : "rtl";
+  $("detail").hidden = !detail;
+  $("detail").dir = detail && detail === failureOf(state?.runs.at(-1)) ? "ltr" : "rtl";
+  $("condition").textContent = short;
+  $("image").textContent = state?.image ?? "";
+
+  const usable = state?.connected && state.backups.length > 0;
+  $("backup").textContent = plan.to ? "پشتیبان بگیر" : "راه‌اندازی پشتیبان";
+  $("backup").disabled = !!plan.to && !state?.connected;
+  $("verify").hidden = $("versions-title").hidden = !usable;
+  renderFacts(usable);
+  renderHistory();
+  renderVersions();
+
   $("idle").hidden = !!job;
   $("busy").hidden = !job;
   // Stopping these half-way leaves an unusable USB disk or a large temporary file.
   $("shutdown").parentElement.hidden = job?.kind !== "backup";
   $("cancel").hidden = !["backup", "verify", "extract"].includes(job?.kind);
-
-  const usable = state?.connected && state.backups.length > 0;
-  $("backup").textContent = plan.to ? "پشتیبان بگیر" : "راه‌اندازی پشتیبان";
-  $("backup").disabled = !!plan.to && !state?.connected;
-  $("verify").hidden = $("compact").hidden = !usable;
-
-  renderLayers();
   renderProgress();
 }
 
-function layer(depth, ...children) {
-  const item = element("li", {}, ...children);
-  // Older layers are deeper and darker; the text turns light when the ink no longer reads well.
-  const drop = [0.06, 0.12, 0.31, 0.37, 0.42, 0.46][Math.min(depth, 5)];
-  item.style.setProperty("--layer", `oklch(from var(--ground) calc(l - ${drop}) c h)`);
-  item.style.setProperty("--on-layer", depth > 1 ? "var(--sheet)" : "var(--ink)");
-  return item;
+const fact = (name, value) => element("div", {}, element("dt", { textContent: name }), element("dd", { textContent: value }));
+
+function renderFacts(usable) {
+  $("facts").hidden = !usable;
+  if (!usable) return;
+  const newest = state.backups.at(-1);
+  const date = timeOf(newest.name);
+  const last = state.runs.map(numbersOf).findLast(Boolean);
+  $("facts").replaceChildren(
+    fact("آخرین نسخه", `${daysAgo(date) < 2 ? ago(daysAgo(date)) : `${weekday(date)} ${dayMonth(date)}`}، ${clock(date)}`),
+    fact("حجم این نسخه", size(newest.bytes)),
+    fact("فایل پشتیبان", size(state.size)),
+    fact("مدت آخرین اجرا", last ? duration(last.seconds) : "—"));
 }
 
-function renderLayers() {
-  const list = $("layers");
-  const opened = list.querySelector("li.open")?.dataset.index;
-  const layers = [];
-  if (job?.kind === "backup") {
-    const growing = layer(0, element("strong", { textContent: "نسخه تازه" }), element("small", { textContent: "در حال نشستن روی نسخه‌های قبلی" }));
-    growing.className = "growing";
-    layers.push(growing);
-  }
-  const backups = [...(state?.backups ?? [])].reverse();
-  for (const backup of backups) {
+function renderHistory() {
+  const runs = (state?.runs ?? []).slice(-30);
+  $("growth").hidden = !runs.length;
+  if (!runs.length) return;
+  const added = runs.map((run) => numbersOf(run)?.added ?? 0);
+  const top = Math.max(...added, 1);
+  $("picked").textContent = "";
+  $("history").replaceChildren(...runs.map((run, i) => {
+    const text = `${when(timeOf(run[0]))}، ${failureOf(run) ? "ناموفق" : size(added[i])}`;
+    const bar = element("i", { className: failureOf(run) ? "failed" : "" });
+    bar.style.height = `${(added[i] / top) * 100}%`;
+    const button = element("button", { ariaLabel: text, onclick: () => show("report") }, bar);
+    button.onmouseenter = button.onfocus = () => ($("picked").textContent = text);
+    button.onmouseleave = button.onblur = () => ($("picked").textContent = "");
+    return button;
+  }));
+  const [from, to] = document.querySelector(".ends").children;
+  from.textContent = dayMonth(timeOf(runs[0][0]));
+  to.textContent = runs.length > 1 ? dayMonth(timeOf(runs.at(-1)[0])) : "";
+}
+
+function renderVersions() {
+  $("versions").replaceChildren(...[...(state?.backups ?? [])].reverse().map((backup) => {
     const date = timeOf(backup.name);
-    const actions = element("div", { className: "row", hidden: true });
+    const actions = element("div");
     const showActions = () => actions.replaceChildren(
       quiet("دیدن فایل‌ها", () => openVersion(backup.index)),
       quiet("حذف", () => actions.replaceChildren(
-        element("span", { textContent: "این نسخه برای همیشه حذف شود؟" }),
+        element("span", { textContent: "برای همیشه حذف شود؟" }),
         quiet("حذف شود", () => start({ kind: "delete", image: state.image, index: backup.index })),
         quiet("نه", showActions))));
     showActions();
-    const face = element("button", { className: "face", ariaExpanded: "false" },
-      element("strong", { textContent: `${weekday(date)} ${dayMonth(date)}` }),
-      element("small", { textContent: `ساعت ${clock(date)}، ${size(backup.bytes)}` }));
-    const item = layer(layers.length, face, actions);
-    item.dataset.index = backup.index;
-    face.onclick = () => {
-      const open = !item.classList.contains("open");
-      for (const other of list.children) toggle(other, other === item && open);
-    };
-    layers.push(item);
-  }
-  if (!layers.length) layers.push(layer(0, element("strong", { textContent: "اولین نسخه این‌جا می‌نشیند" })));
-  list.replaceChildren(...layers);
-  for (const item of layers) if (item.dataset.index && item.dataset.index === opened) toggle(item, true);
-}
-
-function toggle(item, open) {
-  item.classList.toggle("open", open);
-  item.querySelector(".face")?.setAttribute("aria-expanded", open);
-  const actions = item.querySelector(".row");
-  if (actions) actions.hidden = !open;
+    return element("li", {}, element("strong", { textContent: `${weekday(date)} ${dayMonth(date)}` }), element("span", { textContent: clock(date) }),
+      element("span", { textContent: size(backup.bytes) }), actions);
+  }));
 }
 
 /* ---------- jobs ---------- */
@@ -300,13 +349,14 @@ const PHASES = [
   [/^Copying WinPE/, "کپی فایل‌های راه‌انداز"],
 ];
 const UNITS = { bytes: "بایت", KiB: "کیلوبایت", MiB: "مگابایت", GiB: "گیگابایت", TiB: "ترابایت" };
+const bytesIn = (amount, unit) => amount * 1024 ** Object.keys(UNITS).indexOf(unit);
 
 /** `after` runs if the job succeeds. */
 async function start(request, after) {
   if (job) return note("یک کار دیگر هنوز در حال انجام است.");
   $("note").hidden = true;
   $("shutdown").checked = false;
-  job = { kind: request.kind, request, after, title: JOBS[request.kind][0], text: "", phase: "", percent: null };
+  job = { kind: request.kind, request, after, title: JOBS[request.kind][0], text: "", phase: "", percent: null, samples: [] };
   render();
   try {
     await invoke("start", { job: request });
@@ -320,38 +370,80 @@ async function start(request, after) {
 listen("job", ({ payload: line }) => {
   if (!job) return;
   const phase = PHASES.find(([pattern]) => pattern.test(line))?.[1];
-  if (phase && phase !== job.phase) Object.assign(job, { phase, percent: null, since: Date.now() });
+  if (phase && phase !== job.phase) Object.assign(job, { phase, text: "", percent: null, since: Date.now(), samples: [] });
   const progress = line.match(/([\d.]+) (\w+) of ([\d.]+) (\w+) \((\d+)%\)/);
   const scanned = line.match(/([\d.]+) (\w+) scanned \((\d+) files/);
   if (progress) {
     const [, done, doneUnit, total, totalUnit, percent] = progress;
     job.percent = Number(percent);
-    job.text = `${job.phase}: ${persianDigits(done)} ${UNITS[doneUnit]} از ${persianDigits(total)} ${UNITS[totalUnit]}${remaining()}`;
+    job.text = `${persianDigits(done)}${doneUnit === totalUnit ? "" : ` ${UNITS[doneUnit]}`} از ${persianDigits(total)} ${UNITS[totalUnit]}`;
+    sample(bytesIn(Number(done), doneUnit));
   } else if (scanned) {
-    job.text = `${job.phase}: ${number.format(scanned[3])} فایل، ${persianDigits(scanned[1])} ${UNITS[scanned[2]]}`;
-  } else if (phase) {
-    job.text = phase;
+    job.text = `${number.format(scanned[3])} فایل، ${persianDigits(scanned[1])} ${UNITS[scanned[2]]}`;
   }
   renderProgress();
 });
 
+/** wimlib counts in whole gigabytes when there is much to do, so a speed covers at least five seconds. */
+function sample(done) {
+  const { samples } = job;
+  const last = samples.at(-1);
+  const at = Date.now();
+  if (last && (done <= last.done || at - last.at < 1000)) return;
+  const from = samples.findLast((s) => at - s.at >= 5000) ?? samples[0];
+  samples.push({ at, done, speed: from ? ((done - from.done) / (at - from.at)) * 1000 : 0 });
+}
+
 function remaining() {
   const seconds = (Date.now() - job.since) / 1000;
-  if (seconds < 20 || job.percent < 2) return "";
+  if (seconds < 20 || job.percent < 2) return "—";
   const minutes = Math.ceil((seconds * (100 - job.percent)) / job.percent / 60);
-  const text = minutes < 60 ? `${number.format(minutes)} دقیقه` : `${number.format(Math.round(minutes / 6) / 10)} ساعت`;
-  return `، حدود ${text} مانده`;
+  return minutes < 60 ? `${number.format(minutes)} دقیقه` : `${number.format(Math.round(minutes / 6) / 10)} ساعت`;
 }
 
 function renderProgress() {
-  const known = job?.percent != null;
-  root.style.setProperty("--p", `${job?.percent ?? 0}%`);
-  $("percent").hidden = !known;
-  $("strip").hidden = !job || page === "home";
   if (!job) return;
-  $("detail").textContent = job.text;
-  $("percent").textContent = known ? `${number.format(job.percent)}٪` : "";
-  $("strip").textContent = known ? `${job.title}، ${number.format(job.percent)}٪` : job.title;
+  const known = job.percent != null;
+  $("condition").textContent = known ? `${job.title}، ${number.format(job.percent)}٪` : job.title;
+  $("job-title").textContent = job.title;
+  $("percent").hidden = document.querySelector(".now dl").hidden = !known;
+  $("percent").firstElementChild.textContent = number.format(job.percent ?? 0);
+  $("amount").textContent = job.text || job.phase;
+  $("progress").classList.toggle("waiting", !known);
+  $("progress").style.setProperty("--p", (job.percent ?? 0) / 100);
+  if (known) $("left").textContent = remaining();
+
+  const steps = job.kind === "backup" ? PHASES.slice(0, job.request.plan.verify ? 3 : 2).map(([, name]) => name) : [];
+  const step = steps.indexOf(job.phase);
+  $("steps").replaceChildren(...steps.map((name, i) => element("li", { textContent: name, className: i < step ? "done" : i === step ? "active" : "" })));
+  renderSpeed();
+}
+
+function renderSpeed() {
+  const samples = job.samples.slice(1);
+  $("speed").hidden = samples.length < 2;
+  $("rate").textContent = samples.length ? `${size(samples.at(-1).speed)} در ثانیه` : "—";
+  if (samples.length < 2) return;
+  const [first, last] = [samples[0], samples.at(-1)];
+  const span = Math.max(last.at - first.at, 60_000);
+  const most = Math.max(...samples.map((s) => s.speed));
+  const top = most * 1.15;
+  const unit = 2 ** 20 * 10 ** Math.floor(Math.log10(top / 2 / 2 ** 20));
+  const gap = [5, 2, 1].find((n) => n * unit <= top / 2) * unit;
+  const lines = Array.from({ length: Math.floor(top / gap) }, (_, i) => (i + 1) * gap);
+  const y = (speed) => (200 - (speed / top) * 200).toFixed(1);
+  const points = samples.map((s) => `${(((s.at - first.at) / span) * 1000).toFixed(1)} ${y(s.speed)}`);
+  const end = points.at(-1).split(" ")[0];
+  const [text, chart] = [$("speed").querySelector("span"), $("speed").querySelector(".chart")];
+  text.textContent = `میانگین ${size(((last.done - job.samples[0].done) / (last.at - job.samples[0].at)) * 1000)}، بیشترین ${size(most)} در ثانیه`;
+  chart.innerHTML = `<svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+    ${lines.map((line) => `<path class="grid" d="M0 ${y(line)}H1000"/>`).join("")}
+    <path class="area" d="M${points.join("L")}L${end} 200L0 200Z"/><path class="line" d="M${points.join("L")}"/></svg>`;
+  for (const line of lines) {
+    const label = element("span", { textContent: size(line), dir: "rtl" });
+    label.style.top = `${y(line) / 2}%`;
+    chart.append(label);
+  }
 }
 
 listen("job-end", async ({ payload: [ok, output] }) => {
@@ -474,12 +566,10 @@ function renderReport() {
     const row = element("div", { className: failure ? "run failed" : "run" },
       element("strong", { textContent: `${failure ? "ناموفق" : "انجام شد"}، ${when(timeOf(run[0]))}` }));
     if (failure) row.append(element("p", { textContent: failure, dir: "ltr" }));
-    const numbers = run[1].match(/^OK, (\d+) s, data (\d+), added (\d+), freed (\d+)/)?.slice(1).map(Number);
+    const numbers = numbersOf(run);
     if (numbers) {
-      const [seconds, data, added, freed] = numbers;
-      const cell = (name, value) => element("div", {}, element("dt", { textContent: name }), element("dd", { textContent: value }));
-      row.append(element("dl", {}, cell("به فایل اضافه شد", size(added)), cell("حجم این نسخه", size(data)),
-        cell("مدت", duration(seconds)), cell("فضای آزادشده", freed ? size(freed) : "—")));
+      row.append(element("dl", {}, fact("به فایل اضافه شد", size(numbers.added)), fact("حجم این نسخه", size(numbers.data)),
+        fact("مدت", duration(numbers.seconds)), fact("فضای آزادشده", numbers.freed ? size(numbers.freed) : "—")));
     }
     return row;
   });
@@ -519,7 +609,7 @@ function choices(box, type, pairs, isOn, onchange) {
 function renderSettings() {
   draft ??= structuredClone(plan);
   const ofFolders = !draft.drive;
-  document.querySelector("#settings h2").textContent = draft.isNew ? "پشتیبان تازه" : `تنظیمات ${ofFolders ? "" : "درایو "}${planName(draft)}`;
+  document.querySelector("#settings h1").textContent = draft.isNew ? "پشتیبان تازه" : `تنظیمات ${ofFolders ? "" : "درایو "}${planName(draft)}`;
 
   // The image file and the task are named after it, so it stays once it is saved.
   const kind = document.querySelector("#set-kind .choices");
@@ -748,7 +838,7 @@ setInterval(async () => {
 function show(name) {
   page = name;
   for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== name;
-  for (const button of document.querySelectorAll("nav button")) {
+  for (const button of document.querySelectorAll("[data-page]")) {
     if (button.dataset.page === name) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
@@ -763,10 +853,15 @@ async function chooseFolder(title) {
   return dialog.open({ directory: true, title });
 }
 
-for (const button of document.querySelectorAll("nav button")) button.onclick = () => show(button.dataset.page);
+for (const button of document.querySelectorAll("[data-page]")) button.onclick = () => show(button.dataset.page);
 for (const button of document.querySelectorAll("[data-window]")) {
   button.onclick = () => tauriWindow.getCurrentWindow()[button.dataset.window]();
 }
+$("new-plan").onclick = () => {
+  draft = { ...structuredClone(FOLDER_PLAN), isNew: true };
+  show("settings");
+};
+$("condition").onclick = () => show("home");
 $("backup").onclick = () => (plan.to ? start({ kind: "backup", plan }) : show("settings"));
 $("verify").onclick = () => start({ kind: "verify", image: state.image });
 $("compact").onclick = () => start({ kind: "compact", image: state.image });

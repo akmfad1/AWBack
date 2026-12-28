@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fa" dir="rtl" data-state="late">
+<html lang="fa" dir="rtl" data-state="busy">
 <head>
   <meta charset="utf-8">
   <title>wimback</title>
@@ -7,6 +7,9 @@
 </head>
 <body>
   <svg hidden>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5ZM3 12.5l9 5 9-5M3 17l9 5 9-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-usb" viewBox="0 0 24 24"><path d="M7 10h10v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2ZM9 10V3h6v7M11 6h.01M13 6h.01"/></symbol>
     <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="i-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
@@ -16,49 +19,84 @@
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
   </svg>
 
-  <header data-tauri-drag-region>
-    <div class="brand" dir="ltr">wimback</div>
-    <nav>
-      <button data-page="home">خانه</button>
-      <button data-page="browse">فایل‌ها</button>
-      <button data-page="report">گزارش</button>
-      <button data-page="settings">تنظیمات</button>
-      <button data-page="usb">فلش نجات</button>
-    </nav>
-    <div id="strip" hidden></div>
-    <div class="window">
-      <button data-window="minimize" aria-label="کوچک کردن"><svg><use href="#i-min"/></svg></button>
-      <button data-window="toggleMaximize" aria-label="بزرگ کردن"><svg><use href="#i-max"/></svg></button>
-      <button data-window="close" class="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button>
+  <aside class="glass">
+    <div class="brand" data-tauri-drag-region><svg><use href="#i-layers"/></svg><span dir="ltr">wimback</span></div>
+    <ul id="plans" aria-label="پشتیبان‌ها"></ul>
+    <button id="new-plan" class="side"><svg><use href="#i-plus"/></svg>پشتیبان تازه</button>
+    <button data-page="usb" class="side"><svg><use href="#i-usb"/></svg>فلش نجات</button>
+    <div id="disk" hidden>
+      <p><span>دیسک پشتیبان</span><bdi dir="ltr"></bdi></p>
+      <strong></strong>
+      <div class="track"><i></i></div>
+      <p><span></span><span></span></p>
     </div>
-  </header>
+  </aside>
 
   <main>
+    <header data-tauri-drag-region>
+      <nav data-tauri-drag-region>
+        <button data-page="home">خانه</button>
+        <button data-page="browse">فایل‌ها</button>
+        <button data-page="report">گزارش</button>
+        <button data-page="settings">تنظیمات</button>
+      </nav>
+      <div class="window">
+        <button data-window="minimize" aria-label="کوچک کردن"><svg><use href="#i-min"/></svg></button>
+        <button data-window="toggleMaximize" aria-label="بزرگ کردن"><svg><use href="#i-max"/></svg></button>
+        <button data-window="close" class="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button>
+      </div>
+    </header>
+
     <section id="home">
-      <div class="statement">
-        <div id="plans" role="group" aria-label="پشتیبان‌ها"></div>
-        <div id="percent" hidden></div>
-        <h1 id="headline">در حال خواندن…</h1>
-        <p id="detail"></p>
-        <div id="idle">
-          <p class="plan"></p>
-          <p id="timing"></p>
-          <div class="actions">
-            <button id="backup" class="main">پشتیبان بگیر</button>
-            <button id="verify" class="quiet">بررسی سلامت فایل</button>
-            <button id="compact" class="quiet">آزاد کردن فضای نسخه‌های حذف‌شده</button>
+      <div id="idle" class="page">
+        <div class="head">
+          <div>
+            <h1 id="headline">در حال خواندن…</h1>
+            <p id="detail"></p>
+            <p id="sentence"></p>
+            <p id="timing"></p>
           </div>
+          <button id="verify" class="button" hidden>بررسی سلامت</button>
+          <button id="backup" class="main">پشتیبان بگیر</button>
         </div>
-        <div id="busy" class="actions" hidden>
-          <button id="cancel" class="main">لغو</button>
+        <dl id="facts"></dl>
+        <div id="growth" hidden>
+          <div class="title"><h2>حجم اضافه‌شده در هر اجرا</h2><span id="picked"></span></div>
+          <div id="history" dir="ltr"></div>
+          <div class="ends" dir="ltr"><span dir="rtl"></span><span dir="rtl"></span></div>
+        </div>
+        <div id="versions-title" class="title">
+          <h2>نسخه‌ها</h2>
+          <button id="compact" class="quiet">آزاد کردن فضای نسخه‌های حذف‌شده</button>
+        </div>
+        <ol id="versions" aria-label="نسخه‌های پشتیبان"></ol>
+      </div>
+
+      <div id="busy" class="page" hidden>
+        <h1 id="job-title"></h1>
+        <div class="now">
+          <div id="percent"><bdi></bdi><small><bdi>٪</bdi></small></div>
+          <p id="amount"></p>
+          <dl>
+            <div><dt>سرعت</dt><dd id="rate"></dd></div>
+            <div><dt>زمان مانده</dt><dd id="left"></dd></div>
+          </dl>
+        </div>
+        <div id="progress" class="track"><i></i></div>
+        <ol id="steps"></ol>
+        <div id="speed" hidden>
+          <div class="title"><h2>سرعت از آغاز این مرحله</h2><span></span></div>
+          <div class="chart" dir="ltr"></div>
+        </div>
+        <div class="bar">
           <label class="check"><input type="checkbox" id="shutdown">پس از پایان، رایانه خاموش شود</label>
+          <button id="cancel" class="button danger">لغو</button>
         </div>
       </div>
-      <ol id="layers" aria-label="نسخه‌های پشتیبان"></ol>
     </section>
 
-    <section id="browse" class="sheet" hidden>
-      <h2>فایل گم‌شده را پس بگیرید</h2>
+    <section id="browse" class="page" hidden>
+      <h1>فایل گم‌شده را پس بگیرید</h1>
       <div class="tools">
         <select id="version" class="field" aria-label="نسخه پشتیبان"></select>
         <input id="search" class="field" type="search" placeholder="جست‌وجوی نام در کل این نسخه" aria-label="جست‌وجو">
@@ -72,13 +110,13 @@
       </div>
     </section>
 
-    <section id="report" class="sheet" hidden>
-      <h2>گزارش اجراها</h2>
+    <section id="report" class="page" hidden>
+      <h1>گزارش اجراها</h1>
       <div id="runs" class="scroll"></div>
     </section>
 
-    <section id="settings" class="sheet" hidden>
-      <h2></h2>
+    <section id="settings" class="page" hidden>
+      <h1></h1>
       <div class="scroll">
         <fieldset id="set-kind" class="set">
           <legend>از چه چیزی</legend>
@@ -146,9 +184,9 @@
       </div>
     </section>
 
-    <section id="usb" class="sheet" hidden>
+    <section id="usb" class="page" hidden>
       <div class="scroll">
-        <h2>روزی که ویندوز بالا نیاید</h2>
+        <h1>روزی که ویندوز بالا نیاید</h1>
         <p class="lead">با این فلش رایانه را روشن می‌کنید و کل ویندوز را از پشتیبان برمی‌گردانید. یک فلش خالی وصل کنید؛ همه محتوای آن پاک می‌شود.</p>
         <fieldset id="sticks"></fieldset>
         <div id="erase" class="confirm" hidden>
@@ -166,6 +204,11 @@
       </div>
     </section>
   </main>
+
+  <footer>
+    <button id="condition"></button>
+    <span id="image" dir="ltr"></span>
+  </footer>
 
   <div id="note" role="status" hidden></div>
   <script src="app.js"></script>

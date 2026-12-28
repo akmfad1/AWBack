@@ -74,3 +74,11 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - the command itself is not written to the logs because it can hold a password; only its exit code is
 - cancel in the window kills the program, so --after does not run then
 - tags: commands, acronis
+
+### D-015 · 2026-12-28 · Window redrawn after Prism; the accent, not the whole window, is the status
+- decision: neutral sheet and glass sidebar, dark or light as Windows is set; the accent and the halo carry the status colours. Plain CSS as before, no React
+- colours, glass and controls come from Prism Download Manager (MIT, gui/ui/prism-license.txt); the sidebar with small charts, tabs and status bar follow the layout of Argus, without its code (AGPL)
+- the main button is neutral when the status is red, because a red button looks dangerous
+- the speed chart covers the whole phase: wimlib counts in whole GiB for large backups
+- replaces the design part of D-005
+- tags: gui

@@ -3,6 +3,7 @@ Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
 Stages 1 and 2 of the plan for the remaining Acronis features are done, committed and built in `dist`.
+The window has a new look (D-015), committed and built in `dist`.
 Nothing has been tried with a real backup disk on the real PC.
 
 ## Done recently (stage 2)
@@ -11,6 +12,11 @@ Nothing has been tried with a real backup disk on the real PC.
 - The rescue USB has BitLocker, and `restore` asks for the recovery key or password of locked drives (I-003).
 - `test/e2e-folders.ps1`: 32 of 32 passed on 2026-12-28, including a run started by a connected virtual disk. The rescue USB image was
   booted in a VM and opened an encrypted disk. The settings page was driven in the real window (debug build, not elevated).
+
+## Done recently (new look, 2026-12-28)
+- `gui/ui` only: sidebar with the state of every backup, chart of what each run added, progress page with speed, dark and light.
+- Every page was seen with made-up data in a browser, dark and light, also at the smallest window size. In the real window (debug, not
+  elevated) with a made-up image: list, verify with live speed, files, extract and delete worked without script errors.
 
 ## Next steps
 1. User opens `dist\wimback-gui.exe` and sets up the folder backup that Acronis does now (7 days, 15:01 daily).
@@ -35,6 +41,6 @@ Splitting (NTFS/exFAT only), incremental chains, nonstop, mobile, cloud. Second 
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · db8777e 2026-12-28 Report failed backups, keep the first one and limit the file size · 16 uncommitted
-**Last log entry:** 2026-12-28 09:23 · main@db8777e · Stage 2: event schedules, --before/--after, BitLocker in the rescue USB
+**Git:** main · d131137 2026-12-28 Add event schedules, commands around a backup and BitLocker rescue · 8 uncommitted
+**Last log entry:** 2026-12-28 09:37 · main@d131137 · New look of the window after Prism and Argus
 <!-- auto:end -->
