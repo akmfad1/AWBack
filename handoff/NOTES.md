@@ -48,3 +48,10 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - the lines 'Guest: Status upon boot failure' in vmware.log tell why the firmware gave up
 - without boot.wim the ISO is 46 MB and still shows whether the boot manager starts (0xc000000f)
 - tags: vm, test, iso
+
+### N-010 · 2026-12-28 · Testing the recovery window in VMware without administrator
+- copy winpe.wim, 'wimlib-imagex update' it with AWBack.exe, wimlib and startnet.cmd, and write the ISO with IMAPI2 from PowerShell; only dism (BitLocker packages) needs an administrator. A .wim under \Backup on the ISO is found as a backup; diskpart in startnet.cmd prepares the empty disk
+- vmcli MKS sendKeyEvent takes usage*65536+7 (Enter 40, Esc 41, Right 79, Left 80, Down 81, Up 82), modifier 0; a plain usage number does nothing and gives no error
+- WinPE 17763 stopped once with KERNEL_SECURITY_CHECK_FAILURE before AWBack started, with 4 virtual processors on this PC (Core Ultra 7 155H); the next start with 4 was fine, and so were all with 1. Watch for it on the real PC; a newer ADK is the first thing to try
+- never press the start button of 'AWBack rescue' on the real PC in a test: it lists the real disks
+- tags: test, vm, winpe

@@ -13,7 +13,8 @@ Shared, model-neutral memory of the work on this project. Any AI agent or person
 Personal Rust CLI (Windows x64) replacing Acronis True Image: live VSS backup of a drive into one deduplicated WIM file,
 and restore from a WinPE USB disk (one partition, or a whole GPT disk) including boot files. It drives `wimlib-imagex.exe`
 (1.14.5, bundled in `dist/wimlib`), diskpart, bcdboot, reg and schtasks. UEFI/GPT only. CLI output is English because
-the WinPE console cannot show Persian. Modules: `lib` (CLI), `backup`, `restore`, `media` (USB, ISO), `disk` (Win32), `wim`
+the WinPE console cannot show Persian. Modules: `lib` (CLI), `backup`, `restore`, `rescue` (Persian window of the recovery disk,
+drawn by `canvas`; `AWBack rescue`), `media` (USB, ISO), `disk` (Win32), `wim`
 (wimlib-imagex), `browse` (file tree through libwim-15.dll). `gui/` is the Persian window (Tauri 2, plain HTML/CSS/JS in
 `gui/ui`, no npm): it reads through the library and runs `AWBack.exe` for every long or changing job. WinPE gets only the CLI.
 

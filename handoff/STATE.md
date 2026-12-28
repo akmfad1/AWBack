@@ -2,10 +2,11 @@
 Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
-Renamed from wimback to AWBack (D-016), with a rescue ISO, settings of the program itself and the failure message in its own look.
-Built in `dist`, tested, committed on `main`, not pushed yet. Nothing has been tried with a real backup disk on the real PC.
+The recovery disk has a Persian window now (`AWBack rescue`, D-020): backup, target, confirmation, restore, with the arrow keys or the mouse.
+Built in `dist`, committed on `main`, not pushed. Tried in VMware from an ISO made by hand (N-010), not yet from a USB disk made by `AWBack usb`.
 
 ## Done recently (2026-12-28)
+- Recovery window tried in WinPE: one partition, whole disk, stopping during the check, console and restart buttons. `restore` in text is still there.
 - `AWBack iso FILE` and a button on the rescue page (D-017). Its boot was tried in VMware up to the restore question, also with Secure Boot (I-004).
 - Page "تنظیمات برنامه": start at sign-in (task `AWBack`), stay next to the clock, theme, text size, days until amber (D-018).
 - Window buttons and select boxes after the user's pictures. The page no longer overflows with a long path in a small window.
@@ -17,7 +18,8 @@ Built in `dist`, tested, committed on `main`, not pushed yet. Nothing has been t
    window (tasks hold the full path), and fix the path in the `projects` registry.
 2. User opens `dist\AWBack-gui.exe`; the list of backups made with the old name must still be there.
 3. User sets up the folder backup that Acronis does now (7 days, 15:01 daily), then takes the first backup of C (about 470 GB, NTFS or exFAT).
-4. Make the rescue USB or ISO, start the real PC from it and stop before typing ERASE.
+4. Make the rescue USB again (older ones have only the text), start the real PC from it, walk to the confirmation page and go back.
+5. `dist\AWBack-gui.old.exe` is the window that was running during the build; delete it when the program was closed once.
 
 ## Left out on purpose
 Splitting (NTFS/exFAT only), incremental chains, nonstop, mobile, cloud. Second copy: a second folder plan.
@@ -25,6 +27,8 @@ Not there yet, on request: runs while nobody is signed in, delay of missed runs,
 several folders, turning the PC off after a scheduled run, e-mail.
 
 ## Untested / needs the user
+- Recovery window: a damaged backup (must end on the failure page with nothing erased); opening a BitLocker drive with the key or the password (the page was only looked at), the mouse in WinPE, a 4K screen.
+- WinPE of the installed ADK stopped once with a blue screen in the VM before AWBack started (N-010).
 - The start at sign-in: the task was made and removed in a test, but no real sign-in. The logon and lock triggers of backups likewise.
 - Moving the real window data of the old name was tried only with a made-up folder.
 - A run killed half-way (power cut, sign-out) leaves no line in the log and no message, and `--after` does not run.
@@ -41,6 +45,6 @@ several folders, turning the PC off after a scheduled run, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 0db6532 2026-12-28 Redraw the window: backup list, growth and speed charts, dark and light · 28 uncommitted
-**Last log entry:** 2026-12-28 10:33 · main@0db6532 · Renamed to AWBack; rescue ISO, program settings, message window, buttons and select boxes
+**Git:** main · 5cd7eaa 2026-12-28 Rename to AWBack; add a rescue ISO, program settings and a message wi… · 15 uncommitted
+**Last log entry:** 2026-12-28 11:22 · main@5cd7eaa · Persian window on the recovery disk
 <!-- auto:end -->

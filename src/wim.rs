@@ -23,7 +23,7 @@ pub fn dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
-fn command<S: AsRef<OsStr>>(args: &[S]) -> Result<Command> {
+pub fn command<S: AsRef<OsStr>>(args: &[S]) -> Result<Command> {
     let mut cmd = Command::new(dir()?.join("wimlib-imagex.exe"));
     cmd.args(args);
     Ok(cmd)

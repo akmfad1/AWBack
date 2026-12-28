@@ -4,7 +4,7 @@ use crate::{ask, confirm_erase, drive_of, parse_letter, system_letter, tool, wim
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const SYSTEM_HIVE: &str = r"Windows\System32\config\SYSTEM";
@@ -28,9 +28,37 @@ pub struct RestoreArgs {
     no_verify: bool,
 }
 
-enum Target {
+pub enum Target {
     Partition(Volume, Disk),
     WholeDisk(Disk),
+}
+
+/// Why a target cannot be used. The window of the recovery disk says it in Persian.
+#[derive(Debug)]
+pub enum Refusal {
+    RunningWindows,
+    HasImage,
+    NotBasic(char),
+    NoEfi,
+    TooSmall { needs: u64, has: u64 },
+}
+
+impl std::error::Error for Refusal {}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Refusal::RunningWindows => {
+                f.write_str("this would erase the running Windows; start the computer from the recovery USB disk instead")
+            }
+            Refusal::HasImage => f.write_str("the image file is on the target that would be erased"),
+            Refusal::NotBasic(letter) => write!(f, "{letter}: is not a normal data partition on a GPT disk"),
+            Refusal::NoEfi => f.write_str("this disk has no EFI system partition; restore to the whole disk"),
+            Refusal::TooSmall { needs, has } => {
+                write!(f, "the backup needs {} but the target has only {}", gb(*needs), gb(*has))
+            }
+        }
+    }
 }
 
 pub fn restore(args: RestoreArgs) -> Result<()> {
@@ -56,7 +84,7 @@ pub fn restore(args: RestoreArgs) -> Result<()> {
     if image.description.starts_with(FOLDERS) {
         bail!("this is a backup of folders, not of a drive; copy its files with `extract`");
     }
-    let is_windows = wim::contains(&path, index, &SYSTEM_HIVE.replace('\\', "/"))?;
+    let is_windows = has_windows(&path, index)?;
 
     let target = match (args.partition, args.disk) {
         (Some(letter), _) => partition_target(letter)?,
@@ -106,6 +134,10 @@ pub fn restore(args: RestoreArgs) -> Result<()> {
     Ok(())
 }
 
+pub fn has_windows(image: &Path, index: u32) -> Result<bool> {
+    wim::contains(image, index, &SYSTEM_HIVE.replace('\\', "/"))
+}
+
 /// Lets the user open drives that are locked by BitLocker, since the backup may be on one.
 fn unlock_drives() -> Result<()> {
     for v in disk::volumes() {
@@ -128,8 +160,7 @@ fn unlock_drives() -> Result<()> {
 }
 
 /// Looks for AWBack files in the root and first-level folders of every drive.
-fn choose_image() -> Result<PathBuf> {
-    unlock_drives()?;
+pub fn find_images() -> Vec<PathBuf> {
     let mut found = vec![];
     for v in disk::volumes().iter().filter(|v| !v.fs.is_empty()) {
         let root = PathBuf::from(format!(r"{}:\", v.letter));
@@ -145,6 +176,12 @@ fn choose_image() -> Result<PathBuf> {
             }
         }
     }
+    found
+}
+
+fn choose_image() -> Result<PathBuf> {
+    unlock_drives()?;
+    let found = find_images();
     for (i, path) in found.iter().enumerate() {
         println!("{:>3}  {}", i + 1, path.display());
     }
@@ -166,7 +203,7 @@ fn choose_target() -> Result<Target> {
     }
 }
 
-fn partition_target(letter: char) -> Result<Target> {
+pub fn partition_target(letter: char) -> Result<Target> {
     let volume = disk::find_volume(letter)?;
     let (number, _) = volume.place.with_context(|| format!("{letter}: is not a disk partition"))?;
     Ok(Target::Partition(volume, disk::find_disk(number)?))
@@ -174,7 +211,7 @@ fn partition_target(letter: char) -> Result<Target> {
 
 /// Refuses unsafe or impossible targets while nothing has been changed yet.
 /// Returns the partition number of the existing EFI system partition, if one is needed.
-fn check_target(target: &Target, image: &std::path::Path, bytes: u64, is_windows: bool) -> Result<Option<u32>> {
+pub fn check_target(target: &Target, image: &Path, bytes: u64, is_windows: bool) -> Result<Option<u32>> {
     let same_target = |letter: char| -> Result<bool> {
         Ok(match target {
             Target::Partition(v, _) => v.letter == letter,
@@ -182,12 +219,12 @@ fn check_target(target: &Target, image: &std::path::Path, bytes: u64, is_windows
         })
     };
     if same_target(system_letter()?)? {
-        bail!("this would erase the running Windows; start the computer from the recovery USB disk instead");
+        bail!(Refusal::RunningWindows);
     }
     if let Some(letter) = drive_of(image)?
         && same_target(letter)?
     {
-        bail!("the image file is on the target that would be erased");
+        bail!(Refusal::HasImage);
     }
 
     let mut esp = None;
@@ -196,18 +233,18 @@ fn check_target(target: &Target, image: &std::path::Path, bytes: u64, is_windows
             let number = volume.place.context("no partition")?.1;
             let part = d.parts.iter().find(|p| p.number == number).context("the partition was not found")?;
             if !d.gpt || !part.basic {
-                bail!("{}: is not a normal data partition on a GPT disk", volume.letter);
+                bail!(Refusal::NotBasic(volume.letter));
             }
             if is_windows {
                 let part = d.parts.iter().find(|p| p.efi);
-                esp = Some(part.context("this disk has no EFI system partition; restore to the whole disk")?.number);
+                esp = Some(part.ok_or(Refusal::NoEfi)?.number);
             }
             part.size
         }
         Target::WholeDisk(d) => d.size,
     };
     if bytes > size {
-        bail!("the backup needs {} but the target has only {}", gb(bytes), gb(size));
+        bail!(Refusal::TooSmall { needs: bytes, has: size });
     }
     Ok(esp)
 }
@@ -272,8 +309,12 @@ fn make_bootable(letter: char, esp: char) -> Result<()> {
     let mut args = vec![windows.as_str(), "/s", &esp, "/f", "UEFI"];
     // In WinPE the restored Windows becomes this computer's boot entry. In a full Windows the target
     // is a second disk, and this computer's own boot order must stay as it is.
-    if tool("reg", &["query", r"HKLM\SYSTEM\CurrentControlSet\Control\MiniNT"]).is_err() {
+    if !in_winpe() {
         args.push("/nofirmwaresync");
     }
     tool("bcdboot", &args)
+}
+
+pub fn in_winpe() -> bool {
+    tool("reg", &["query", r"HKLM\SYSTEM\CurrentControlSet\Control\MiniNT"]).is_ok()
 }

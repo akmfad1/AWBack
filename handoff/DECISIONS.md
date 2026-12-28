@@ -106,3 +106,10 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - a running window gets the text through the single-instance plugin; a program started only for a message ends with it
 - ShellExecuteW, because a child of Command inherits the output pipe and whoever reads it would wait until the message is closed
 - tags: notify, gui
+
+### D-020 · 2026-12-28 · Persian window on the recovery disk, drawn with GDI
+- decision: 'AWBack rescue' (rescue.rs, canvas.rs) is started by startnet.cmd, with the text 'AWBack restore' as the fallback; four steps, arrow keys and Enter or mouse; it runs wimlib verify (can be stopped) and then 'AWBack restore --no-verify' with the ERASE words, so the restore code stays the tested one. Replaces the part of D-005 that kept WinPE on the CLI
+- confirmation: a check box plus a button instead of typing ERASE C (no Persian keyboard in WinPE)
+- why: the user asked for an easy boot screen. WinPE has GDI and Uniscribe but no Direct2D or WebView2; shapes are computed in canvas.rs, no new dependency
+- rejected: WinPE-HTA (IE engine, 35 MB), egui/Slint (GPU or many dependencies)
+- tags: gui, winpe, restore

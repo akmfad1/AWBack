@@ -16,7 +16,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Shell::SHCreateStreamOnFileEx;
 use windows::core::{BSTR, HSTRING};
 
-const STARTNET: &str = "wpeinit\r\n@echo off\r\npath %path%;X:\\AWBack\r\nAWBack restore\r\n\
+const STARTNET: &str = "wpeinit\r\n@echo off\r\npath %path%;X:\\AWBack\r\nAWBack rescue || AWBack restore\r\n\
     echo.\r\necho Run \"AWBack restore\" to try again, or \"wpeutil reboot\" to restart.\r\n";
 
 /// Folder of the WinPE add-on.
