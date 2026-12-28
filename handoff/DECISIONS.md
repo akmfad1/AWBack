@@ -172,3 +172,11 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - the settings of a backup stay a page of their own
 - the installer counts restic and rclone in the needed space (AddSize in setup/AWBack.nsi, KB; change it with their versions)
 - tags: gui
+
+### D-030 · 2026-12-28 · One cloud storage of each kind, chosen per backup
+- each kind has its own file cloud-s3.dat, cloud-sftp.dat, cloud-google.dat; cloud.dat of 0.1.0 is renamed on first use
+- a backup names its storages (--cloud=s3 --cloud=google); --cloud alone, as in tasks saved by 0.1.0, means all connected ones
+- one storage that fails does not stop the others, but the run counts as not sent
+- connecting the same kind again is editing: empty secrets keep the old ones, nothing is saved unless the storage opens. Google signs in again on every edit, which also renews an ended sign-in
+- rejected: any number of storages with free names (more fields and choices than anybody asked for)
+- tags: cloud, gui

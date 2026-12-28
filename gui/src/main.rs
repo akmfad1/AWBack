@@ -5,6 +5,7 @@
 
 use awback::{backup, browse, cloud, disk, wim};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{Read, Write};
@@ -140,10 +141,17 @@ fn files(app: State<App>, image: PathBuf, index: u32, folder: &str, search: &str
     Ok(found.map(|e| File { path: e.path, dir: e.dir, size: e.size, modified: e.modified }).collect())
 }
 
-/// Where copies go, or nothing if no storage is connected.
+#[derive(Serialize)]
+struct Cloud {
+    kind: &'static str,
+    place: String,
+    options: HashMap<&'static str, String>,
+}
+
+/// The storages that are connected.
 #[tauri::command(async)]
-fn cloud_place() -> Option<String> {
-    cloud::place()
+fn clouds() -> Vec<Cloud> {
+    cloud::connected().into_iter().map(|c| Cloud { kind: c.kind, place: c.place, options: c.options.into_iter().collect() }).collect()
 }
 
 #[tauri::command]
@@ -160,8 +168,8 @@ struct CloudCopy {
 }
 
 #[tauri::command(async)]
-fn cloud_copies() -> Answer<Vec<CloudCopy>> {
-    let copies = cloud::copies().map_err(text)?.into_iter();
+fn cloud_copies(kind: String) -> Answer<Vec<CloudCopy>> {
+    let copies = cloud::copies(&kind).map_err(text)?.into_iter();
     Ok(copies.map(|c| CloudCopy { id: c.id, name: c.name, time: c.time, bytes: c.bytes }).collect())
 }
 
@@ -252,7 +260,7 @@ struct Plan {
     keep_first: bool,
     compact: bool,
     #[serde(default)]
-    cloud: bool,
+    cloud: Vec<String>,
     #[serde(default)]
     max_gb: Option<u32>,
     verify: bool,
@@ -296,7 +304,7 @@ impl Plan {
         list.push(format!("--{}={}", if self.keep_days { "keep-days" } else { "keep" }, self.keep).into());
         list.extend(self.keep_first.then(|| "--keep-first".into()));
         list.extend(self.compact.then(|| "--compact".into()));
-        list.extend(self.cloud.then(|| "--cloud".into()));
+        list.extend(self.cloud.iter().map(|kind| format!("--cloud={kind}").into()));
         list.extend(self.max_gb.map(|gb| format!("--max-size={}", gb * 1024).into()));
         list.push(format!("--compression={}", self.compression).into());
         list.extend(self.low_priority.then(|| "--low-priority".into()));
@@ -349,9 +357,9 @@ enum Job {
     Tools { google: bool },
     /// Options of `cloud connect`, and the answers to its questions.
     Connect { options: Vec<String>, secrets: Vec<String> },
-    Disconnect,
-    Send { image: PathBuf },
-    Get { id: String, to: PathBuf },
+    Disconnect { cloud: String },
+    Send { image: PathBuf, clouds: Vec<String> },
+    Get { id: String, to: PathBuf, cloud: String },
 }
 
 impl Job {
@@ -403,9 +411,13 @@ impl Job {
                 list.extend(options.iter().map(OsString::from));
                 list
             }
-            Job::Disconnect => args(&[&"cloud", &"disconnect"]),
-            Job::Send { image } => args(&[&"cloud", &"send", image]),
-            Job::Get { id, to } => args(&[&"cloud", &"get", id, &"--to", to]),
+            Job::Disconnect { cloud } => args(&[&"cloud", &"disconnect", cloud]),
+            Job::Send { image, clouds } => {
+                let mut list = args(&[&"cloud", &"send", image]);
+                list.extend(clouds.iter().map(|kind| format!("--cloud={kind}").into()));
+                list
+            }
+            Job::Get { id, to, cloud } => args(&[&"cloud", &"get", id, &"--to", to, &"--cloud", cloud]),
         };
         Ok((list, answer))
     }
@@ -589,7 +601,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
-            drives, backups, files, cloud_place, cloud_tools, cloud_copies, show_folder, open_repository, shutdown, opens_at_logon,
+            drives, backups, files, clouds, cloud_tools, cloud_copies, show_folder, open_repository, shutdown, opens_at_logon,
             set_open_at_logon, stay_after_close, use_language, messages, show_message, close_message, start, cancel
         ])
         .setup(|app| {

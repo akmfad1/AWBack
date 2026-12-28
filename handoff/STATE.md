@@ -2,15 +2,16 @@
 Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
-None. Version 0.1.0 is on GitHub Releases and the repository is public (2026-12-28). The next change needs a new version number.
+None. Version 0.1.0 is on GitHub Releases. 0.2.0 (several clouds at once, changing them; D-030) is built with its installer in `dist`, not released.
 
 ## Done recently (2026-12-28)
+- One cloud storage of each kind side by side, “Edit…”, and a choice per backup (D-030). Two local servers (S3, SFTP): command line all right, window over CDP 25/25.
 - Program settings as a sheet over the window (D-029), light/dark and gear buttons below the side column, About with the version, the repository and a check
   for a new version. Window over CDP: settings 15/15, cloud path 22/22, About 3/3.
 - Cloud copy (D-027), optional tools and installer (D-028), English version (D-026).
 
 ## Next steps
-0. The pictures in `docs/images` still show the old side column; make them again. Connect a real storage and send a small folder backup.
+0. The pictures in `docs/images` still show the old side column; make them again.
 1. The folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
    window (tasks hold the full path), and fix the path in the `projects` registry.
 2. User opens `dist\AWBack-gui.exe`; the list of backups made with the old name must still be there.
@@ -24,7 +25,7 @@ several folders, e-mail.
 
 ## Untested / needs the user
 - `e2e-folders.ps1` on 2026-12-28: 44 of 45, all of the cloud part; the one failure was the test itself, corrected since but not run again.
-- Cloud: a real S3, server or Google Drive, a file of hundreds of GB.
+- Cloud: works with a real S3 (Arvan, 2026-12-28, N-016: 42 MB sent after a backup in 79 s, downloaded in 17 s, identical). Not tried: a real server, Google Drive (also not its editing, which signs in again), a file of hundreds of GB; a backup with `--cloud=KIND` as administrator (only its parsing and the task line).
 - English: a recovery USB or ISO made by the program itself (needs an administrator; the ISO of the test was put together by hand), the menu
   next to the clock (only that setting it gives no error), the message of a real failed schedule. `e2e-folders.ps1` was not run again (needs an administrator).
 - `C:\awb-shot` holds a made-up `PC-C.wim` of a test; delete it, or the recovery window lists it.
@@ -48,6 +49,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · ce9a7a0 2026-12-28 Let the folder test find the message window again · 17 uncommitted
-**Last log entry:** 2026-12-28 16:26 · main@ce9a7a0 · Settings sheet, About, first public release v0.1.0
+**Git:** main · 36dd9af 2026-12-28 Add the MIT licence · 17 uncommitted
+**Last log entry:** 2026-12-28 17:05 · main@36dd9af · 0.2.0: several clouds side by side, editing a connected one, choice per backup (D-030); installer built
 <!-- auto:end -->

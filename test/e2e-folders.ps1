@@ -199,7 +199,7 @@ try {
         Invoke-Exe @('cloud', 'get', $id, "--to=$Work\cloudback")
         $name = "$env:COMPUTERNAME-WbCloud.wim"
         Assert-That 'the copy from the cloud is the same' ($code -eq 0 -and (Get-FileHash "$Work\cloudbak\$name").Hash -eq (Get-FileHash "$Work\cloudback\$name").Hash)
-        Invoke-Exe @('cloud', 'disconnect')
+        Invoke-Exe @('cloud', 'disconnect', 's3')
         Invoke-Exe (@('backup') + $cloudPlan)
         Assert-That 'a backup that was not sent is reported, but stays' ($code -ne 0 -and $out -match 'the backup is good, but it was not sent to the cloud')
     } finally {

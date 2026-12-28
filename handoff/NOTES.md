@@ -87,3 +87,15 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 ### N-015 · 2026-12-28 · A handler set as onclick must not return false
 - '(event) => test && act()' on a box around other controls returns false, which cancels every click inside it: switches and radio buttons did not change. Use braces
 - tags: gui, js
+
+### N-016 · 2026-12-28 · ArvanCloud as S3 storage
+- a bucket answers only at the address of its own region; every other region says '301 Moved Permanently', which restic repeats until our limit of 45 s. An address without https:// works too
+- the panel retires s3.ir-thr-at1 and s3.ir-tbz-sh1; s3.ir-central1 serves the buckets of ir-thr-at1
+- to test an access key without its secret: a request with a made-up secret gives SignatureDoesNotMatch for a known key, InvalidAccessKeyId for an unknown one
+- 'sizeKB' of the Arvan MCP is in bytes
+- tags: cloud, s3
+
+### N-017 · 2026-12-28 · The user's own window blocks a test copy
+- only one window runs per identifier; a second one ends at once with code 0. Build the test copy with TAURI_CONFIG='{"identifier":"ir.test.awback"}', and do not close the one of the user
+- wait for the start of the page before writing localStorage: findCloud saves the plans
+- tags: gui, test

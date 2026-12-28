@@ -1,4 +1,4 @@
-//! A second copy of image files in a cloud: S3 storage, a server over SFTP or Google Drive. The work is done by
+//! A second copy of image files in a cloud: S3 storage, a server over SFTP, Google Drive, or several of them. The work is done by
 //! restic.exe, which sends only new parts of a file and encrypts them, and rclone.exe, which restic needs for
 //! Google Drive. Both are expected in a `cloud` folder next to this program; `cloud tools` downloads them.
 
@@ -50,17 +50,28 @@ pub enum CloudCmd {
         #[arg(long)]
         google: bool,
     },
-    /// Choose the storage; asks for its secret key and for the password that encrypts the copies
+    /// Connect a storage, one of each kind, or change its settings; asks for its secret key and for the password
+    /// that encrypts the copies. An empty answer keeps the one of before
     Connect {
         #[command(subcommand)]
         storage: Storage,
     },
     /// Forget the storage and its passwords on this computer; the copies in it stay
-    Disconnect,
+    Disconnect {
+        #[arg(value_parser = KINDS)]
+        kind: String,
+    },
     /// Send an image file now
-    Send { image: PathBuf },
+    Send {
+        image: PathBuf,
+        #[command(flatten)]
+        only: Only,
+    },
     /// List the copies in the cloud
-    List,
+    List {
+        #[command(flatten)]
+        only: Only,
+    },
     /// Download a copy; run it again to continue after an interruption
     Get {
         /// Id from `cloud list`
@@ -68,7 +79,19 @@ pub enum CloudCmd {
         /// Folder to download to
         #[arg(long)]
         to: PathBuf,
+        #[command(flatten)]
+        only: Only,
     },
+}
+
+/// Kinds of storage. One of each can be connected.
+pub const KINDS: [&str; 3] = ["s3", "sftp", "google"];
+
+#[derive(clap::Args)]
+pub struct Only {
+    /// Only this storage, not all that are connected; can be repeated
+    #[arg(long, value_name = "KIND", value_parser = KINDS)]
+    cloud: Vec<String>,
 }
 
 #[derive(clap::Subcommand)]
@@ -114,20 +137,35 @@ pub fn run(command: &CloudCmd) -> Result<()> {
     match command {
         CloudCmd::Tools { google } => TOOLS[..if *google { 2 } else { 1 }].iter().try_for_each(download),
         CloudCmd::Connect { storage } => connect(storage),
-        CloudCmd::Disconnect => Ok(std::fs::remove_file(file())?),
-        CloudCmd::Send { image } => send(image).map(drop),
-        CloudCmd::List => {
-            for c in copies()? {
-                println!("{}  {}  {}  {}", c.id, c.time, disk::gb(c.bytes), c.name);
+        CloudCmd::Disconnect { kind } => Ok(std::fs::remove_file(file(kind))?),
+        CloudCmd::Send { image, only } => send(image, &only.cloud).map(drop),
+        CloudCmd::List { only } => {
+            for kind in chosen(&only.cloud)? {
+                for c in copies(&kind)? {
+                    println!("{}  {}  {}  {kind}  {}", c.id, c.time, disk::gb(c.bytes), c.name);
+                }
             }
             Ok(())
         }
-        CloudCmd::Get { id, to } => get(id, to),
+        CloudCmd::Get { id, to, only } => get(id, to, &only.cloud),
     }
 }
 
-fn file() -> PathBuf {
-    backup::log_folder().join("cloud.dat")
+fn file(kind: &str) -> PathBuf {
+    let of = |kind: &str| backup::log_folder().join(format!("cloud-{kind}.dat"));
+    // Version 0.1.0 had one storage.
+    let old = backup::log_folder().join("cloud.dat");
+    if let Ok(settings) = read(&old) {
+        let place = value(&settings, REPOSITORY);
+        let _ = std::fs::rename(old, of(if place.starts_with("rclone:") { "google" } else { place.split(':').next().unwrap_or_default() }));
+    }
+    of(kind)
+}
+
+const REPOSITORY: &str = "RESTIC_REPOSITORY";
+
+fn value<'a>(settings: &'a Settings, name: &str) -> &'a str {
+    settings.iter().find(|(n, _)| n == name).map_or("", |(_, value)| value)
 }
 
 /// Encrypts for this Windows user, or decrypts.
@@ -151,22 +189,61 @@ fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>> {
     }
 }
 
-fn save(settings: &Settings) -> Result<()> {
+fn save(kind: &str, settings: &Settings) -> Result<()> {
     let text: String = settings.iter().map(|(name, value)| format!("{name}={value}\n")).collect();
     std::fs::create_dir_all(backup::log_folder())?;
-    Ok(std::fs::write(file(), protect(text.as_bytes(), true)?)?)
+    Ok(std::fs::write(file(kind), protect(text.as_bytes(), true)?)?)
 }
 
-fn load() -> Result<Settings> {
-    let data = std::fs::read(file()).context("no cloud storage is connected")?;
+fn load(kind: &str) -> Result<Settings> {
+    read(&file(kind))
+}
+
+fn read(file: &Path) -> Result<Settings> {
+    let data = std::fs::read(file).context("no cloud storage is connected")?;
     let text = protect(&data, false).context("the cloud storage was connected by another Windows user; connect it again")?;
     let text = String::from_utf8(text)?;
     Ok(text.lines().filter_map(|line| line.split_once('=')).map(|(name, value)| (name.into(), value.into())).collect())
 }
 
-/// Where the copies are, without secrets; None if no storage is connected.
-pub fn place() -> Option<String> {
-    load().ok()?.into_iter().find(|(name, _)| name == "RESTIC_REPOSITORY").map(|(_, value)| value)
+/// A storage, without its secrets.
+pub struct Connected {
+    pub kind: &'static str,
+    pub place: String,
+    /// Options of `cloud connect`.
+    pub options: Vec<(&'static str, String)>,
+}
+
+pub fn connected() -> Vec<Connected> {
+    let one = |kind| {
+        let settings = load(kind).ok()?;
+        Some(Connected { kind, place: value(&settings, REPOSITORY).into(), options: options(&settings) })
+    };
+    KINDS.into_iter().filter_map(one).collect()
+}
+
+/// The answers of `connect` again, for changing them.
+fn options(settings: &Settings) -> Vec<(&'static str, String)> {
+    let place = value(settings, REPOSITORY);
+    let list = if let Some((endpoint, bucket)) = place.strip_prefix("s3:").and_then(|p| p.strip_suffix("/AWBack")?.rsplit_once('/')) {
+        vec![("endpoint", endpoint), ("bucket", bucket), ("key-id", value(settings, "AWS_ACCESS_KEY_ID"))]
+    } else if let Some((server, folder)) = place.strip_prefix("sftp://").and_then(|p| p.split_once('/')) {
+        let (user, host) = server.rsplit_once('@').unwrap_or_default();
+        let (host, port) = host.rsplit_once(':').unwrap_or_default();
+        vec![("host", host), ("user", user), ("port", port), ("folder", folder), ("key", value(settings, SSH_KEY))]
+    } else {
+        vec![("client-id", value(settings, "RCLONE_DRIVE_CLIENT_ID"))]
+    };
+    list.into_iter().map(|(name, value)| (name, value.into())).collect()
+}
+
+/// These kinds, or all that are connected.
+fn chosen(clouds: &[String]) -> Result<Vec<String>> {
+    let kinds = if clouds.is_empty() { connected().iter().map(|c| c.kind.into()).collect() } else { clouds.to_vec() };
+    if kinds.is_empty() {
+        bail!("no cloud storage is connected");
+    }
+    Ok(kinds)
 }
 
 fn path_of(tool: &str) -> Result<PathBuf> {
@@ -228,7 +305,7 @@ fn restic(settings: &Settings, args: &[&str]) -> Result<Command> {
     command.args(args).envs(settings.iter().map(|(name, value)| (name, value)));
     // For progress lines without a console.
     command.env("RESTIC_PROGRESS_FPS", "2");
-    let place = settings.iter().find(|(name, _)| name == "RESTIC_REPOSITORY").map_or("", |(_, value)| value);
+    let place = value(settings, REPOSITORY);
     if place.starts_with("rclone:") {
         // Nothing of the settings goes into a file.
         command.env("RCLONE_CONFIG", "NUL");
@@ -287,13 +364,20 @@ fn answer(command: &mut Command) -> Result<Vec<u8>> {
 }
 
 fn connect(storage: &Storage) -> Result<()> {
+    let kind = match storage {
+        Storage::S3 { .. } => "s3",
+        Storage::Sftp { .. } => "sftp",
+        Storage::Google { .. } => "google",
+    };
+    let old = load(kind).unwrap_or_default();
+    let secret = |name: &str, question: &str| ask(question).map(|new| if new.is_empty() { value(&old, name).into() } else { new });
     let mut settings = Settings::new();
     let mut set = |name: &str, value: &str| settings.push((name.into(), value.trim().into()));
     match storage {
         Storage::S3 { endpoint, bucket, key_id } => {
             set("RESTIC_REPOSITORY", &format!("s3:{}/{bucket}/AWBack", endpoint.trim_end_matches('/')));
             set("AWS_ACCESS_KEY_ID", key_id);
-            set("AWS_SECRET_ACCESS_KEY", &ask("Secret key:")?);
+            set("AWS_SECRET_ACCESS_KEY", &secret("AWS_SECRET_ACCESS_KEY", "Secret key:")?);
         }
         Storage::Sftp { host, user, port, folder, key } => {
             set("RESTIC_REPOSITORY", &format!("sftp://{user}@{host}:{port}/{folder}"));
@@ -304,12 +388,12 @@ fn connect(storage: &Storage) -> Result<()> {
         Storage::Google { client_id } => {
             set("RESTIC_REPOSITORY", &format!("rclone:{DRIVE}:AWBack"));
             set("RCLONE_DRIVE_CLIENT_ID", client_id);
-            set("RCLONE_DRIVE_CLIENT_SECRET", &ask("Client secret:")?);
+            set("RCLONE_DRIVE_CLIENT_SECRET", &secret("RCLONE_DRIVE_CLIENT_SECRET", "Client secret:")?);
             // Only files made by AWBack, not the rest of the drive.
             set("RCLONE_DRIVE_SCOPE", "drive.file");
         }
     }
-    let password = ask("Password that encrypts the copies; without it they are lost:")?;
+    let password = secret("RESTIC_PASSWORD", "Password that encrypts the copies; without it they are lost:")?;
     if password.chars().count() < 8 {
         bail!("the password must have at least 8 characters");
     }
@@ -335,7 +419,7 @@ fn connect(storage: &Storage) -> Result<()> {
         Some(12) => bail!("the storage already holds copies made with another password"),
         _ => bail!("{}", String::from_utf8_lossy(&found.stderr).trim()),
     }
-    save(&settings)?;
+    save(kind, &settings)?;
     println!("The storage is connected.");
     Ok(())
 }
@@ -370,9 +454,13 @@ pub struct Copy {
     pub bytes: u64,
 }
 
-/// Copies in the cloud, oldest first.
-pub fn copies() -> Result<Vec<Copy>> {
-    let list = answer(&mut restic(&load()?, &["snapshots", "--json", "--no-lock"])?)?;
+/// Copies in this storage, oldest first.
+pub fn copies(kind: &str) -> Result<Vec<Copy>> {
+    copies_in(&load(kind)?)
+}
+
+fn copies_in(settings: &Settings) -> Result<Vec<Copy>> {
+    let list = answer(&mut restic(settings, &["snapshots", "--json", "--no-lock"])?)?;
     parse_copies(&serde_json::from_slice(&list)?)
 }
 
@@ -397,22 +485,38 @@ fn superseded<'a>(copies: &'a [Copy], name: &str) -> Vec<&'a str> {
     good[..old].iter().chain(&empty).map(|c| c.id.as_str()).collect()
 }
 
-/// Sends the parts of an image file that are not in the cloud yet. Returns their size.
-pub fn send(image: &Path) -> Result<u64> {
-    let settings = load()?;
+/// Sends the parts of an image file that are not there yet to these storages, or to all. Returns their size.
+/// One that fails does not keep the others from getting theirs.
+pub fn send(image: &Path, clouds: &[String]) -> Result<u64> {
+    let (mut sent, mut failures) = (0, Vec::new());
+    for kind in chosen(clouds)? {
+        match send_to(&kind, image) {
+            Ok(bytes) => sent += bytes,
+            Err(e) => failures.push(format!("{kind}: {e:#}")),
+        }
+    }
+    if !failures.is_empty() {
+        bail!("{}", failures.join("; "));
+    }
+    Ok(sent)
+}
+
+fn send_to(kind: &str, image: &Path) -> Result<u64> {
+    let settings = load(kind)?;
+    let title = format!("Sending to {kind}");
     let name = image.file_name().unwrap_or_default().to_string_lossy();
     // Nothing may write to the file meanwhile, or the copy would be useless.
     let source = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(image);
     let source = source.with_context(|| format!("cannot read {}", image.display()))?;
     let total = source.metadata()?.len();
-    backup::show_progress("Sending to the cloud", 0, total);
+    backup::show_progress(&title, 0, total);
     // Given a path, restic would keep it with the copy and build all its folders again on the way back.
     let mut command = restic(&settings, &["backup", "--json", "--stdin", "--stdin-filename", &name])?;
     let summary = follow(command.stdin(source), |status| {
-        backup::show_progress("Sending to the cloud", status["bytes_done"].as_u64().unwrap_or(0).min(total), total);
+        backup::show_progress(&title, status["bytes_done"].as_u64().unwrap_or(0).min(total), total);
     })?;
     let sent = summary["data_added_packed"].as_u64().unwrap_or(0);
-    println!("\nThe copy in the cloud is complete; {} were new", disk::gb(sent));
+    println!("\nThe copy in {kind} is complete; {} were new", disk::gb(sent));
     if let Err(e) = tidy(&settings, &name) {
         println!("WARNING: the copy is good, but the space of old copies in the cloud was not freed: {e:#}");
     }
@@ -420,7 +524,7 @@ pub fn send(image: &Path) -> Result<u64> {
 }
 
 fn tidy(settings: &Settings, name: &str) -> Result<()> {
-    let copies = copies()?;
+    let copies = copies_in(settings)?;
     let old = superseded(&copies, name);
     if old.is_empty() {
         return Ok(());
@@ -431,9 +535,16 @@ fn tidy(settings: &Settings, name: &str) -> Result<()> {
     answer(restic(settings, &["forget", "--prune"])?.args(old)).map(drop)
 }
 
-fn get(id: &str, to: &Path) -> Result<()> {
-    let copies = copies()?;
-    let copy = copies.iter().find(|c| c.id == id).with_context(|| format!("there is no copy {id} in the cloud"))?;
+fn get(id: &str, to: &Path, clouds: &[String]) -> Result<()> {
+    let mut found = None;
+    for kind in chosen(clouds)? {
+        let settings = load(&kind)?;
+        if let Some(copy) = copies_in(&settings)?.into_iter().find(|c| c.id == id) {
+            found = Some((settings, copy));
+            break;
+        }
+    }
+    let (settings, copy) = found.with_context(|| format!("there is no copy {id} in the cloud"))?;
     let target = to.join(&copy.name);
     if target.exists() {
         bail!("{} already exists; choose another folder", target.display());
@@ -441,7 +552,7 @@ fn get(id: &str, to: &Path) -> Result<()> {
     // It stays after a failure: what is already there is not downloaded again.
     let partial = to.join(format!("{}.download", copy.name));
     std::fs::create_dir_all(&partial)?;
-    let mut command = restic(&load()?, &["restore", id, "--json"])?;
+    let mut command = restic(&settings, &["restore", id, "--json"])?;
     follow(command.arg("--target").arg(&partial), |status| {
         let bytes = |name: &str| status[name].as_u64().unwrap_or(0);
         backup::show_progress("Downloading from the cloud", bytes("bytes_restored"), bytes("total_bytes"));
@@ -460,6 +571,13 @@ mod tests {
         let sealed = protect("RESTIC_PASSWORD=رمز=1".as_bytes(), true).unwrap();
         assert!(!sealed.windows(6).any(|w| w == b"RESTIC"));
         assert_eq!(protect(&sealed, false).unwrap(), "RESTIC_PASSWORD=رمز=1".as_bytes());
+    }
+
+    #[test]
+    fn options_of_a_storage_can_be_shown_again() {
+        let of = |place: &str| options(&vec![(REPOSITORY.into(), place.into())]).into_iter().map(|(_, value)| value).collect::<Vec<_>>();
+        assert_eq!(of("s3:https://s3.example.com:9000/b/AWBack")[..2], ["https://s3.example.com:9000", "b"]);
+        assert_eq!(of("sftp://me@work@example.com:22//srv/x")[..4], ["example.com", "me@work", "22", "/srv/x"]);
     }
 
     #[test]

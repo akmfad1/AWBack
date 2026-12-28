@@ -145,8 +145,11 @@ versions and its schedule **for good**, and asks for the word `DELETE` first:
 
 ## Cloud copy
 
-The second copy of the backup file is for the day the computer and the backup disk are lost together. Connect the storage once in “Program settings”,
-then turn on “Send a copy to the cloud after each backup” in the settings of each backup. “Send to the cloud” on the home page sends at once.
+The second copy of the backup file is for the day the computer and the backup disk are lost together. Connect a storage once in “Program settings”,
+one of each kind, so up to three side by side. Then choose one or more of them at “After each backup, also send a copy to” in the settings of each backup.
+“Send to the cloud” on the home page sends at once to the same ones, or to all if none is chosen.
+
+“Edit…” changes the address and keys of a connected storage. Passwords left empty stay as they were.
 
 The tools for this are optional and do not come with the program: `restic` (about 14 MB) and, for Google Drive, `rclone` (about 32 MB more). Choose them in the
 installer, or press “Download the cloud tools” on that page later. They come from the official GitHub pages of their makers and are checked.
@@ -162,7 +165,7 @@ installer, or press “Download the cloud tools” on that page later. They come
 .\AWBack.exe cloud connect s3 --endpoint https://s3.example.com --bucket backup --key-id KEY
 .\AWBack.exe cloud connect sftp --host example.com --user backup
 .\AWBack.exe cloud connect google --client-id ID
-.\AWBack.exe backup --to F:\Backup --cloud
+.\AWBack.exe backup --to F:\Backup --cloud=s3 --cloud=google
 .\AWBack.exe cloud send F:\Backup\PC-C.wim
 .\AWBack.exe cloud list
 .\AWBack.exe cloud get 1a2b3c4d --to D:\Restore
@@ -172,10 +175,11 @@ installer, or press “Download the cloud tools” on that page later. They come
 - Only new parts are sent each time, but the whole file is read from the disk. Freeing the space of old versions (`compact`) changes a large part of the file,
   which is then sent again; do that once in a while, not after every backup.
 - Sending a large file for the first time can take days. After an interruption the next run continues from about the same place.
-- The last two copies of each file stay in the cloud. If sending fails, the backup itself is still there and the program shows a message.
+- On the command line, `--cloud` alone means all connected storages. `cloud connect` for the same kind again changes it; an empty answer keeps the password.
+- The last two copies of each file stay in each storage. If one storage cannot be reached, the others still get their copy. If sending fails, the backup itself is still there and the program shows a message.
 - To restore, first download the whole file (on another computer: open the program and connect the same storage with the same password), then use it like any
   other backup file. The rescue USB disk does not connect to the cloud.
-- Keys and passwords are kept in `C:\ProgramData\AWBack\cloud.dat`, encrypted by Windows so that only this Windows user can open them.
+- Keys and passwords are kept in `C:\ProgramData\AWBack` (files `cloud-*.dat`), encrypted by Windows so that only this Windows user can open them.
 
 ## Recovery USB disk (once)
 

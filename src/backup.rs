@@ -119,10 +119,10 @@ fn create_with_commands(args: &BackupArgs) -> Result<String> {
     }
     let summary = result?;
     after?;
-    if !args.cloud {
+    let Some(clouds) = &args.cloud else {
         return Ok(summary);
-    }
-    let sent = image_path(&args.to, &args.id()).and_then(|image| cloud::send(&image)).context(NOT_SENT)?;
+    };
+    let sent = image_path(&args.to, &args.id()).and_then(|image| cloud::send(&image, clouds)).context(NOT_SENT)?;
     Ok(format!("{summary}, sent {sent}"))
 }
 
@@ -174,7 +174,7 @@ fn tell(args: &BackupArgs, error: &Error) {
         (false, false) => "دیسک پشتیبان وصل نیست.".into(),
     };
     let headline = match (&reason, english) {
-        (r, true) if r.starts_with(NOT_SENT) => format!("The backup “{id}” was made, but it was not sent to the cloud."),
+        (r, true) if r.starts_with(NOT_SENT) => format!("The backup “{id}” was made, but it was not sent to every cloud."),
         (r, false) if r.starts_with(NOT_SENT) => format!("پشتیبان «{id}» گرفته شد، ولی به ابر فرستاده نشد."),
         (r, true) if r.starts_with(GOOD) => format!("The backup “{id}” was made, but the command after it failed."),
         (r, false) if r.starts_with(GOOD) => format!("پشتیبان «{id}» گرفته شد، ولی دستور پس از آن ناموفق بود."),
@@ -685,8 +685,10 @@ fn command_line(args: &BackupArgs) -> Result<String> {
     if args.shutdown {
         line += " --shutdown";
     }
-    if args.cloud {
-        line += " --cloud";
+    match args.cloud.as_deref() {
+        Some([]) => line += " --cloud",
+        Some(clouds) => clouds.iter().for_each(|kind| line += &format!(" --cloud={kind}")),
+        None => {}
     }
     if args.no_verify {
         line += " --no-verify";
@@ -798,7 +800,7 @@ mod tests {
             keep_days: None,
             keep_first: false,
             compact: false,
-            cloud: false,
+            cloud: None,
             max_size: None,
             compression: Compression::Normal,
             low_priority: false,
@@ -824,6 +826,8 @@ mod tests {
         assert!(!is_due(&[run("2026-12-28 09:00:00", &failed_after)], today));
         let when = When { time: vec![], on: vec![Event::Connect], every: None, day: vec![], date: None, wake: false };
         assert!(task_xml(&args(), &when).unwrap().contains("--keep=3 --if-due<"));
+        let two = BackupArgs { cloud: Some(vec!["s3".into(), "google".into()]), ..args() };
+        assert!(task_xml(&two, &when).unwrap().contains(" --cloud=s3 --cloud=google"));
     }
 
     #[test]

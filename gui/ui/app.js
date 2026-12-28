@@ -8,7 +8,7 @@ const EVENTS = [["connect", t`وصل شدن دیسک`], ["logon", t`ورود ب�
 const ERASE_WORD = t`پاک شود`;
 
 const DRIVE_PLAN = {
-  drive: true, id: "C", source: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, keepFirst: false, maxGb: null, compact: false, cloud: false, verify: true,
+  drive: true, id: "C", source: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, keepFirst: false, maxGb: null, compact: false, cloud: [], verify: true,
   repeat: "", times: ["20:00"], every: null, days: [], date: null, wake: true, on: [], before: "", after: "", last: "",
   compression: "normal", lowPriority: false, retry: 0, retryWait: 5, shutdown: false,
   quiet: "", // kind of the warning that was closed
@@ -76,7 +76,7 @@ const states = new Map(); // by the id of a plan: answer of `backups`
 let state = null; // the one of `plan`
 let job = null; // { kind, request, after, title, phase, text, percent, done, since, samples }
 let page = "home";
-let cloud = null; // where copies go; empty without a storage
+let clouds = []; // storages that are connected: { kind, place, options }
 let marked = null; // names of the versions to delete, while they are being chosen
 
 /* ---------- text ---------- */
@@ -139,7 +139,7 @@ const ERRORS = [
   [/no cloud storage is connected|by another Windows user/, t`فضای ابری وصل نیست. آن را در «تنظیمات برنامه» وصل کنید.`],
   [/signing in to Google failed/, t`ورود به گوگل انجام نشد. شناسه و رمز برنامه گوگل را بررسی کنید.`],
   [/Permission denied \(|Host key verification failed/, t`سرور کلید این رایانه را نپذیرفت.`],
-  [/it was not sent to the cloud/, t`پشتیبان گرفته شد، ولی به ابر فرستاده نشد.`],
+  [/it was not sent to the cloud/, t`پشتیبان گرفته شد، ولی به همه فضاهای ابری نرفت.`],
   [/No space|not enough space|disk full/i, t`دیسک مقصد جای خالی ندارد.`],
 ];
 
@@ -447,7 +447,7 @@ function render() {
   const refused = renderWarning();
   $("backup").disabled = !!plan && (!state?.connected || refused);
   $("verify").hidden = $("versions-title").hidden = !usable;
-  $("send").hidden = !cloud;
+  $("send").hidden = !clouds.length;
   renderFacts(usable);
   renderHistory();
   renderVersions();
@@ -566,6 +566,18 @@ const JOBS = {
   iso: [t`در حال ساخت فایل ISO نجات`, t`فایل ISO آماده است. یک بار با آن رایانه یا ماشین مجازی را روشن کنید تا مطمئن شوید.`, t`فایل ISO ساخته نشد.`],
 };
 
+/** Options of `cloud connect` with their labels, what an empty field shows and whether it may stay empty; and the secrets. */
+const STORAGES = {
+  s3: { name: t`فضای S3`, secrets: ["Secret Key"],
+    options: [["endpoint", t`آدرس`, "https://s3.example.com"], ["bucket", t`نام باکت`], ["key-id", "Access Key"]],
+    hint: t`برای آروان، آمازون و هر فضای سازگار با S3. باکت را از پیش بسازید و خصوصی نگه دارید.` },
+  sftp: { name: t`سرور خودم (SFTP)`, secrets: [],
+    options: [["host", t`آدرس سرور`], ["user", t`نام کاربری`], ["port", t`پورت`, "22", true], ["folder", t`پوشه`, "AWBack", true], ["key", t`فایل کلید خصوصی`, t`اختیاری`, true]],
+    hint: t`سرور باید این رایانه را با کلید SSH و بدون رمز بپذیرد.` },
+  google: { name: "Google Drive", secrets: ["Client Secret"], options: [["client-id", "Client ID"]],
+    hint: t`در Google Cloud Console یک برنامه از نوع Desktop app بسازید، Google Drive API را روشن کنید و برنامه را Publish کنید؛ وگرنه ورود پس از هفت روز باطل می‌شود. پس از زدن «وصل کن» مرورگر برای ورود باز می‌شود. AWBack فقط فایل‌های خودش را می‌بیند.` },
+};
+
 const PHASES = [
   [/^Scanning/, t`فهرست کردن فایل‌ها`],
   [/^Archiving/, t`ذخیره فایل‌ها`],
@@ -575,7 +587,7 @@ const PHASES = [
   [/^Copying WinPE/, t`کپی فایل‌های راه‌انداز`],
   [/^Adding BitLocker/, t`افزودن BitLocker؛ چند دقیقه طول می‌کشد`],
   [/^Writing the ISO/, t`نوشتن فایل ISO`],
-  [/^Sending to the cloud/, t`ارسال به ابر`],
+  ...Object.entries(STORAGES).map(([kind, { name }]) => [new RegExp(`^Sending to ${kind}`), t`ارسال به ${name}`]),
   [/^Downloading from the cloud/, t`دریافت از ابر`],
   [/^Sign in to Google/, t`در مرورگری که باز شد، وارد حساب گوگل شوید`],
 ];
@@ -644,7 +656,7 @@ function renderProgress() {
   $("progress").style.setProperty("--p", (job.percent ?? 0) / 100);
   if (known) $("left").textContent = remaining();
 
-  const steps = job.kind === "backup" ? [...PHASES.slice(0, job.request.plan.verify ? 3 : 2).map(([, name]) => name), ...(job.request.plan.cloud ? [t`ارسال به ابر`] : [])]
+  const steps = job.kind === "backup" ? [...PHASES.slice(0, job.request.plan.verify ? 3 : 2).map(([, name]) => name), ...job.request.plan.cloud.map((kind) => t`ارسال به ${STORAGES[kind].name}`)]
     : job.kind === "move" && job.phase ? [t`کپی فایل پشتیبان`, t`بررسی سلامت`] : [];
   const step = steps.indexOf(job.phase);
   $("steps").replaceChildren(...steps.map((name, i) => element("li", { textContent: name, className: i < step ? "done" : i === step ? "active" : "" })));
@@ -868,10 +880,13 @@ function renderSettings() {
 
   $("set-to").firstElementChild.textContent = draft.to || t`انتخاب پوشه…`;
   $("set-to").firstElementChild.dir = draft.to ? "ltr" : "";
-  $("set-cloud").checked = draft.cloud;
-  $("set-cloud").disabled = !cloud && !draft.cloud;
-  $("cloud-hint").textContent = !cloud ? t`اول فضای ابری را در «تنظیمات برنامه» وصل کنید.`
-    : draft.cloud && draft.compact ? t`آزاد کردن فضا پس از هر پشتیبان، بخش بزرگی از فایل را عوض می‌کند و هر بار دوباره به ابر می‌رود. بهتر است آن گزینه خاموش بماند.` : "";
+  const kinds = Object.keys(STORAGES).filter((each) => draft.cloud.includes(each) || clouds.some((c) => c.kind === each));
+  choices($("set-cloud"), "checkbox", kinds.map((each) => [each, STORAGES[each].name]), (each) => draft.cloud.includes(each), (each, on) => {
+    draft.cloud = kinds.filter((k) => (k === each ? on : draft.cloud.includes(k)));
+    if (on) draft.compact = false; // or most of the file would be sent again each time
+  });
+  $("cloud-hint").textContent = !clouds.length ? t`اول فضای ابری را در «تنظیمات برنامه» وصل کنید.`
+    : draft.cloud.length && draft.compact ? t`آزاد کردن فضا پس از هر پشتیبان، بخش بزرگی از فایل را عوض می‌کند و هر بار دوباره به ابر می‌رود. بهتر است آن گزینه خاموش بماند.` : "";
 
   choices($("set-repeat"), "radio", [["", t`خاموش`], ["day", t`هر روز`], ["week", t`روزهای هفته`], ["month", t`ماهی یک روز`], ["event", t`با رویداد`]],
     (value) => draft.repeat === value, (value) => {
@@ -1092,11 +1107,6 @@ $("set-to").onclick = async () => {
   draft.to = (await chooseFolder(t`پوشه پشتیبان`)) ?? draft.to;
   renderSettings();
 };
-$("set-cloud").onchange = () => {
-  draft.cloud = $("set-cloud").checked;
-  if (draft.cloud) draft.compact = false; // or most of the file would be sent again each time
-  renderSettings();
-};
 $("set-date").firstElementChild.onchange = (event) => (draft.date = Number(event.target.value));
 $("set-pace").onchange = () => {
   const [pace, hours] = $("set-pace").value.split(" ");
@@ -1250,63 +1260,74 @@ async function checkVersion() {
   button.disabled = false;
 }
 
-/** Options of `cloud connect` with their labels, what an empty field shows and whether it may stay empty; and the secrets. */
-const STORAGES = {
-  s3: { name: t`فضای S3`, secrets: ["Secret Key"],
-    options: [["endpoint", t`آدرس`, "https://s3.example.com"], ["bucket", t`نام باکت`], ["key-id", "Access Key"]],
-    hint: t`برای آروان، آمازون و هر فضای سازگار با S3. باکت را از پیش بسازید و خصوصی نگه دارید.` },
-  sftp: { name: t`سرور خودم (SFTP)`, secrets: [],
-    options: [["host", t`آدرس سرور`], ["user", t`نام کاربری`], ["port", t`پورت`, "22", true], ["folder", t`پوشه`, "AWBack", true], ["key", t`فایل کلید خصوصی`, t`اختیاری`, true]],
-    hint: t`سرور باید این رایانه را با کلید SSH و بدون رمز بپذیرد.` },
-  google: { name: "Google Drive", secrets: ["Client Secret"], options: [["client-id", "Client ID"]],
-    hint: t`در Google Cloud Console یک برنامه از نوع Desktop app بسازید، Google Drive API را روشن کنید و برنامه را Publish کنید؛ وگرنه ورود پس از هفت روز باطل می‌شود. پس از زدن «وصل کن» مرورگر برای ورود باز می‌شود. AWBack فقط فایل‌های خودش را می‌بیند.` },
-};
-const cloudForm = { kind: "s3" }; // what is typed so far, by label
+const cloudForm = { kind: "s3" }; // what is typed so far, by label; and whether it is for changing a storage that is connected
+const COPY_PASSWORD = t`رمز نسخه‌ها`;
+
+function leaveForm() {
+  for (const label of ["edit", COPY_PASSWORD, ...Object.values(STORAGES).flatMap(({ secrets }) => secrets)]) delete cloudForm[label];
+}
 
 async function renderCloud() {
-  const google = cloud ? cloud.startsWith("rclone:") : cloudForm.kind === "google";
+  const { kind, edit } = cloudForm;
+  const storage = STORAGES[kind];
+  const connected = clouds.find((c) => c.kind === kind);
+  const google = kind === "google";
   const ready = await invoke("cloud_tools", { google });
-  if (cloud && ready) return renderCopies();
-  const storage = STORAGES[cloudForm.kind];
   const kinds = element("div", { id: "cloud-kind", className: "choices segments" });
-  choices(kinds, "radio", Object.entries(STORAGES).map(([kind, { name }]) => [kind, name]), (kind) => cloudForm.kind === kind, (kind) => (cloudForm.kind = kind), renderCloud);
+  choices(kinds, "radio", Object.entries(STORAGES).map(([each, { name }]) => [each, clouds.some((c) => c.kind === each) ? `${name} ✓` : name]), (each) => kind === each, (each) => {
+    leaveForm();
+    cloudForm.kind = each;
+  }, renderCloud);
   if (!ready) {
     const get = element("button", { className: "button", textContent: t`دریافت ابزار ابری`, disabled: !!job, onclick: () => start({ kind: "tools", google }, renderCloud) });
-    return $("cloud").replaceChildren(...(cloud ? [] : [kinds]), element("p", { className: "hint", textContent: google
+    return $("cloud").replaceChildren(kinds, element("p", { className: "hint", textContent: google
       ? t`برای این فضا اول باید ابزارش از اینترنت دریافت شود (restic و rclone، حدود ۴۶ مگابایت).`
       : t`برای این فضا اول باید ابزارش از اینترنت دریافت شود (restic، حدود ۱۴ مگابایت).` }), get);
   }
+  if (connected && !edit) return renderCopies(kinds, connected);
   const field = (label, placeholder = "", secret = false) => {
-    const input = element("input", { className: "field command", dir: "ltr", type: secret ? "password" : "text", placeholder, value: cloudForm[label] ?? "", autocomplete: "off", spellcheck: false });
+    const input = element("input", { className: "field command", dir: "ltr", type: secret ? "password" : "text", placeholder: secret && connected ? t`همان قبلی` : placeholder, value: cloudForm[label] ?? "", autocomplete: "off", spellcheck: false });
     input.oninput = () => (cloudForm[label] = input.value.trim());
     return element("label", { className: "line" }, element("span", { textContent: label }), input);
   };
-  const password = t`رمز نسخه‌ها`;
-  const connect = element("button", { className: "button", textContent: t`وصل کن`, disabled: !!job });
+  const secrets = [...storage.secrets, COPY_PASSWORD];
+  const connect = element("button", { className: "button", textContent: connected ? t`ذخیره` : t`وصل کن`, disabled: !!job });
   connect.onclick = () => {
-    const missing = [...storage.options.filter(([, , , optional]) => !optional).map(([, label]) => label), ...storage.secrets, password].find((label) => !cloudForm[label]);
+    const needed = [...storage.options.filter(([, , , optional]) => !optional).map(([, label]) => label), ...(connected ? [] : secrets)];
+    const missing = needed.find((label) => !cloudForm[label]);
     if (missing) return note(t`«${missing}» خالی است.`);
     const options = storage.options.filter(([, label]) => cloudForm[label]).map(([option, label]) => `--${option}=${latinDigits(cloudForm[label])}`);
-    start({ kind: "connect", options: [cloudForm.kind, ...options], secrets: [...storage.secrets, password].map((label) => cloudForm[label]) }, () => {
-      for (const label of [...storage.secrets, password]) delete cloudForm[label];
+    start({ kind: "connect", options: [kind, ...options], secrets: secrets.map((label) => cloudForm[label] ?? "") }, () => {
+      leaveForm();
       findCloud();
     });
   };
+  const cancel = quiet(t`انصراف`, () => {
+    leaveForm();
+    renderCloud();
+  });
   $("cloud").replaceChildren(kinds, element("p", { className: "hint", textContent: storage.hint }),
-    ...storage.options.map(([, label, example]) => field(label, example)), ...storage.secrets.map((label) => field(label, "", true)), field(password),
-    element("p", { className: "hint", textContent: t`نسخه‌ها با این رمز رمزنگاری می‌شوند. آن را جایی بیرون از این رایانه یادداشت کنید؛ اگر گم شود، هیچ‌کس نمی‌تواند نسخه ابری را باز کند.` }), connect);
+    ...storage.options.map(([, label, example]) => field(label, example)), ...secrets.map((label) => field(label, "", true)),
+    element("p", { className: "hint", textContent: connected ? t`جای خالی رمزها یعنی همان قبلی. رمز نسخه‌هایی که از پیش در این فضا هستند با این کار عوض نمی‌شود.`
+      : t`نسخه‌ها با این رمز رمزنگاری می‌شوند. آن را جایی بیرون از این رایانه یادداشت کنید؛ اگر گم شود، هیچ‌کس نمی‌تواند نسخه ابری را باز کند.` }),
+    element("div", { className: "line" }, connect, ...(connected ? [cancel] : [])));
 }
 
-async function renderCopies() {
+async function renderCopies(kinds, { kind, place, options }) {
   const list = element("ul", { id: "copies" }, element("li", { textContent: t`در حال خواندن…` }));
-  const disconnect = quiet(t`قطع کردن…`, async () => {
-    const sure = await ask({ title: t`فضای ابری قطع شود؟`, ok: t`قطع شود`, danger: true,
-      text: t`رمزها از این رایانه پاک می‌شوند و پشتیبان‌ها دیگر به ابر نمی‌روند. نسخه‌هایی که در ابر هستند می‌مانند.` });
-    if (sure) start({ kind: "disconnect" }, findCloud);
+  const edit = quiet(t`ویرایش…`, () => {
+    for (const [option, label] of STORAGES[kind].options) cloudForm[label] = options[option];
+    cloudForm.edit = true;
+    renderCloud();
   });
-  $("cloud").replaceChildren(element("p", { id: "cloud-place" }, element("bdi", { textContent: cloud, dir: "ltr" })), list, disconnect);
+  const disconnect = quiet(t`قطع کردن…`, async () => {
+    const sure = await ask({ title: t`${STORAGES[kind].name} قطع شود؟`, ok: t`قطع شود`, danger: true,
+      text: t`رمزهای آن از این رایانه پاک می‌شوند و پشتیبان‌ها دیگر به آن نمی‌روند. نسخه‌هایی که در آن هستند می‌مانند.` });
+    if (sure) start({ kind: "disconnect", cloud: kind }, findCloud);
+  });
+  $("cloud").replaceChildren(kinds, element("p", { id: "cloud-place" }, element("bdi", { textContent: place, dir: "ltr" })), list, edit, disconnect);
   try {
-    const copies = await invoke("cloud_copies");
+    const copies = await invoke("cloud_copies", { kind });
     list.replaceChildren(...copies.reverse().map((copy) => element("li", {}, element("bdi", { textContent: copy.name, dir: "ltr" }),
       element("span", { textContent: t`${when(timeOf(copy.time))}، ${size(copy.bytes)}` }),
       quiet(t`دریافت…`, async () => {
@@ -1314,17 +1335,20 @@ async function renderCopies() {
         if (!to) return;
         closeApp();
         show("home");
-        start({ kind: "get", id: copy.id, to });
+        start({ kind: "get", id: copy.id, to, cloud: kind });
       }))));
     if (!copies.length) list.replaceChildren(element("li", { textContent: t`هنوز نسخه‌ای در ابر نیست.` }));
   } catch (error) {
     list.replaceChildren(element("li", { textContent: t`فهرست نسخه‌های ابر خوانده نشد.` }));
-    if (!$("app").hidden) failed(t`فهرست نسخه‌های ابر خوانده نشد.`, error);
+    if (list.isConnected && !$("app").hidden) failed(t`فهرست نسخه‌های ابر خوانده نشد.`, error);
   }
 }
 
 async function findCloud() {
-  cloud = await invoke("cloud_place");
+  clouds = await invoke("clouds");
+  // Version 0.1.0 had one storage, and a backup went there or not.
+  for (const p of plans) if (!Array.isArray(p.cloud)) p.cloud = p.cloud ? clouds.map((c) => c.kind) : [];
+  savePlans();
   render();
   if (!$("app").hidden) renderCloud();
 }
@@ -1436,7 +1460,7 @@ $("condition").onclick = () => show("home");
 $("end-source").onclick = $("end-target").onclick = () => show("settings");
 $("backup").onclick = () => (plan ? start({ kind: "backup", plan }) : $("new-plan").click());
 $("verify").onclick = () => start({ kind: "verify", image: state.image });
-$("send").onclick = () => start({ kind: "send", image: state.image });
+$("send").onclick = () => start({ kind: "send", image: state.image, clouds: plan.cloud });
 $("compact").onclick = () => start({ kind: "compact", image: state.image });
 $("cancel").onclick = () => {
   job.cancelled = true;
@@ -1464,7 +1488,9 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 
 useApp();
 invoke("use_language", { english });
-show(sessionStorage.page ?? "home");
-if (sessionStorage.part) openApp(sessionStorage.part); // the language was changed there
-findCloud();
-refresh();
+findCloud().then(() => {
+  cloudForm.kind = clouds[0]?.kind ?? "s3";
+  show(sessionStorage.page ?? "home");
+  if (sessionStorage.part) openApp(sessionStorage.part); // the language was changed there
+  refresh();
+});

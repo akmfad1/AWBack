@@ -168,9 +168,10 @@ pub struct BackupArgs {
     /// Command to run after the backup, also when the backup or the command before it failed
     #[arg(long)]
     after: Option<String>,
-    /// Send the image file to the storage of `cloud connect` afterwards
-    #[arg(long)]
-    cloud: bool,
+    /// Send the image file afterwards to a storage of `cloud connect`: --cloud=s3, sftp or google; can be repeated.
+    /// --cloud alone sends to all that are connected
+    #[arg(long, value_name = "KIND", num_args = 0..=1, require_equals = true, value_parser = cloud::KINDS)]
+    cloud: Option<Vec<String>>,
     /// Do nothing if the backup disk is not connected or today's backup is done; runs of `schedule --on` do
     #[arg(long)]
     if_due: bool,
