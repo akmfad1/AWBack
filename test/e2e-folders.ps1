@@ -178,6 +178,32 @@ try {
     $late.WaitForExit()
     Assert-That "the second try succeeded, with low priority ($latePriority)" ($late.ExitCode -eq 0 -and $latePriority -eq 'BelowNormal' -and (Test-Path "$Work\late\$env:COMPUTERNAME-WbLate.wim"))
 
+    # rclone plays the S3 storage. Another ProgramData keeps the real storage and log out of it.
+    New-Item -ItemType Directory -Force "$Work\s3\bucket", "$Work\pd" | Out-Null
+    $rclone = Join-Path (Split-Path $exe) 'cloud\rclone.exe'
+    $storage = Start-Process $rclone "serve s3 `"$Work\s3`" --addr 127.0.0.1:9187 --auth-key testkey,testsecret" -PassThru -WindowStyle Hidden
+    $programData = $env:ProgramData
+    try {
+        $env:ProgramData = "$Work\pd"
+        Start-Sleep 2
+        Invoke-Exe @('cloud', 'connect', 's3', '--endpoint=http://127.0.0.1:9187', '--bucket=bucket', '--key-id=testkey') "testsecret`ntest-only-1"
+        Assert-That 'cloud storage connected' ($code -eq 0)
+        $cloudPlan = "--to=$Work\cloudbak", '--name=WbCloud', "--folder=${s}:\b", '--cloud'
+        Invoke-Exe (@('backup') + $cloudPlan)
+        Assert-That 'backup sent to the cloud' ($code -eq 0 -and (Get-Content "$Work\pd\AWBack\AWBack.log" -Encoding utf8 | Select-Object -Last 1) -match 'OK, .*, sent [1-9]\d+$')
+        Invoke-Exe @('cloud', 'list')
+        $id = ($out.Trim() -split '\s+')[0]
+        Invoke-Exe @('cloud', 'get', $id, "--to=$Work\cloudback")
+        $name = "$env:COMPUTERNAME-WbCloud.wim"
+        Assert-That 'the copy from the cloud is the same' ($code -eq 0 -and (Get-FileHash "$Work\cloudbak\$name").Hash -eq (Get-FileHash "$Work\cloudback\$name").Hash)
+        Invoke-Exe @('cloud', 'disconnect')
+        Invoke-Exe (@('backup') + $cloudPlan)
+        Assert-That 'a backup that was not sent is reported, but stays' ($code -ne 0 -and $out -match 'the backup is good, but it was not sent to the cloud')
+    } finally {
+        $env:ProgramData = $programData
+        Stop-Process $storage
+    }
+
     while (((Get-Date) - $attached).TotalSeconds -lt 45) { Start-Sleep 1 }
     $info = Get-ScheduledTaskInfo $task
     Assert-That "the connected disk started the task ($($info.LastTaskResult))" ($info.LastRunTime -gt $attached.AddSeconds(-1) -and $info.LastTaskResult -eq 0)

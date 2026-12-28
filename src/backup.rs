@@ -1,4 +1,4 @@
-use crate::{BackupArgs, Compression, Event, When, confirm_erase, disk, drive_of, quietly, tool, wim};
+use crate::{BackupArgs, Compression, Event, When, cloud, confirm_erase, disk, drive_of, quietly, tool, wim};
 use anyhow::{Context, Error, Result, bail};
 use clap::ValueEnum;
 use std::ffi::OsString;
@@ -34,8 +34,10 @@ const NEVER_NEEDED: &str = r"
 \Windows\CSC
 ";
 
-/// Start of the error when only the command after the backup failed.
-const GOOD: &str = "the backup is good, but the command after it failed";
+/// Start of the error when only what comes after the backup failed.
+const GOOD: &str = "the backup is good, but";
+const AFTER_FAILED: &str = "the backup is good, but the command after it failed";
+const NOT_SENT: &str = "the backup is good, but it was not sent to the cloud";
 
 pub fn backup(args: &BackupArgs) -> Result<()> {
     if args.if_due && !(connected(&args.to) && is_due(&runs(&args.id()), &now())) {
@@ -111,13 +113,17 @@ fn create_with_commands(args: &BackupArgs) -> Result<String> {
     let run = |command: &Option<String>| command.as_deref().map_or(Ok(()), shell);
     let result = run(&args.before).context("the command before the backup failed").and_then(|_| create(args));
     // It may have to start again what the first command stopped, so it always runs.
-    let after = run(&args.after).context(GOOD);
+    let after = run(&args.after).context(AFTER_FAILED);
     if let (Err(_), Err(e)) = (&result, &after) {
         println!("WARNING: the command after the backup failed too: {}", e.root_cause());
     }
     let summary = result?;
     after?;
-    Ok(summary)
+    if !args.cloud {
+        return Ok(summary);
+    }
+    let sent = image_path(&args.to, &args.id()).and_then(|image| cloud::send(&image)).context(NOT_SENT)?;
+    Ok(format!("{summary}, sent {sent}"))
 }
 
 fn shell(command: &str) -> Result<()> {
@@ -134,7 +140,7 @@ fn shell(command: &str) -> Result<()> {
 const LOG: &str = "AWBack.log";
 const LANGUAGE: &str = "language.txt";
 
-fn log_folder() -> PathBuf {
+pub(crate) fn log_folder() -> PathBuf {
     PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join("AWBack")
 }
 
@@ -167,11 +173,13 @@ fn tell(args: &BackupArgs, error: &Error) {
         (false, true) => "The backup disk is not connected.".into(),
         (false, false) => "دیسک پشتیبان وصل نیست.".into(),
     };
-    let headline = match (reason.starts_with(GOOD), english) {
-        (true, true) => format!("The backup “{id}” was made, but the command after it failed."),
-        (true, false) => format!("پشتیبان «{id}» گرفته شد، ولی دستور پس از آن ناموفق بود."),
-        (false, true) => format!("The backup “{id}” was not made."),
-        (false, false) => format!("پشتیبان «{id}» گرفته نشد."),
+    let headline = match (&reason, english) {
+        (r, true) if r.starts_with(NOT_SENT) => format!("The backup “{id}” was made, but it was not sent to the cloud."),
+        (r, false) if r.starts_with(NOT_SENT) => format!("پشتیبان «{id}» گرفته شد، ولی به ابر فرستاده نشد."),
+        (r, true) if r.starts_with(GOOD) => format!("The backup “{id}” was made, but the command after it failed."),
+        (r, false) if r.starts_with(GOOD) => format!("پشتیبان «{id}» گرفته شد، ولی دستور پس از آن ناموفق بود."),
+        (_, true) => format!("The backup “{id}” was not made."),
+        (_, false) => format!("پشتیبان «{id}» گرفته نشد."),
     };
     let text = format!("{headline}\n\n{reason}");
     if tell_in_window(&text) {
@@ -565,22 +573,28 @@ fn renamed(line: &str, old: &str, new: &str) -> String {
     }
 }
 
-/// Copies with progress lines like those of wimlib.
+/// A progress line like those of wimlib.
+pub(crate) fn show_progress(what: &str, done: u64, total: u64) {
+    let (unit, name) = if total < 1 << 30 { (1 << 20, "MiB") } else { (1 << 30, "GiB") };
+    let amount = |bytes: u64| bytes as f64 / f64::from(unit);
+    print!("\r{what}: {:.1} {name} of {:.1} {name} ({}%) done", amount(done), amount(total), done * 100 / total.max(1));
+    let _ = std::io::stdout().flush();
+}
+
+/// Copies a file and shows the progress.
 fn copy(from: &Path, to: &Path) -> Result<()> {
     // Nothing may write to the file meanwhile, or that would be lost.
     let mut source = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(from)?;
     let total = source.metadata()?.len();
     let mut target = std::fs::File::create(to)?;
     let (mut buffer, mut done, mut shown) = (vec![0; 4 << 20], 0, Instant::now());
-    let gib = |bytes: u64| bytes as f64 / (1 << 30) as f64;
     loop {
         let n = source.read(&mut buffer)?;
         target.write_all(&buffer[..n]).with_context(|| format!("cannot write {}", to.display()))?;
         done += n as u64;
         if n == 0 || shown.elapsed() > Duration::from_millis(500) {
             shown = Instant::now();
-            print!("\rCopying file data: {:.1} GiB of {:.1} GiB ({}%) done", gib(done), gib(total), done * 100 / total.max(1));
-            std::io::stdout().flush()?;
+            show_progress("Copying file data", done, total);
         }
         if n == 0 {
             println!();
@@ -670,6 +684,9 @@ fn command_line(args: &BackupArgs) -> Result<String> {
     }
     if args.shutdown {
         line += " --shutdown";
+    }
+    if args.cloud {
+        line += " --cloud";
     }
     if args.no_verify {
         line += " --no-verify";
@@ -781,6 +798,7 @@ mod tests {
             keep_days: None,
             keep_first: false,
             compact: false,
+            cloud: false,
             max_size: None,
             compression: Compression::Normal,
             low_priority: false,
@@ -887,12 +905,12 @@ mod tests {
             expired(names, &BackupArgs { keep, keep_days, keep_first, ..args() })
         };
         assert_eq!(expired(&names, 3, None, false), [1]);
-        assert_eq!(expired(&names, 9, None, false), []);
+        assert_eq!(expired(&names, 9, None, false), [0u32; 0]);
         assert_eq!(expired(&names, 1, Some(7), false), [1]); // 7 days old is not older than 7 days
         assert_eq!(expired(&names, 1, Some(6), false), [1, 2]);
-        assert_eq!(expired(&names[..1], 1, Some(1), false), []);
+        assert_eq!(expired(&names[..1], 1, Some(1), false), [0u32; 0]);
         assert_eq!(expired(&names, 1, None, true), [2, 3]);
-        assert_eq!(expired(&names[..1], 1, None, true), []);
+        assert_eq!(expired(&names[..1], 1, None, true), [0u32; 0]);
         assert_eq!(day_number("2028-03-01").unwrap() - day_number("2028-02-28").unwrap(), 2);
         assert_eq!(day_number("2027-01-01").unwrap() - day_number("2026-12-31").unwrap(), 1);
     }

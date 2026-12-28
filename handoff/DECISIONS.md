@@ -148,3 +148,21 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - rejected: keys such as home.title, two sets of pages, switching without a new start of the page (constants with texts), a language button on the recovery disk
 - README.md is Persian with a link to README.en.md; both have to be changed together
 - tags: gui, winpe, language
+
+### D-027 · 2026-12-28 · Cloud copy through restic, one storage for the computer
+- decision: backup --cloud sends the finished WIM with restic (dist/cloud); S3 and SFTP directly, Google Drive through rclone. One storage per computer, connected in the program settings; each backup only turns sending on
+- why: the user wanted all three kinds; restic sends only new parts, encrypts and continues after a break (N-013). The WIM goes in through stdin, so its path is not part of the copy and nothing can write to it meanwhile
+- the last 2 copies of a file stay; a failed send leaves the backup good and is reported ('it was not sent to the cloud'); --retry does not repeat the backup for it
+- secrets: one DPAPI blob, ProgramData\AWBack\cloud.dat, given to restic and rclone as environment; the scope at Google is drive.file
+- rejected: own upload code; a sync folder (whole file each time); rclone's shared Google client (retired during 2026), so the user makes a client ID
+- replaces the word cloud in D-010
+- tags: cloud, restic, rclone
+
+### D-028 · 2026-12-28 · Installer with NSIS; the cloud tools are optional downloads
+- decision: setup/AWBack.nsi (Persian and English, Program Files, administrator); two unchecked options run 'AWBack cloud tools [--google]'. The window has the same download as a button, so nobody has to install again
+- why: the user wanted the cloud folder (120 MB) to be optional and an option in the installer
+- the versions and SHA-256 of restic and rclone are in src/cloud.rs; curl.exe and tar.exe of Windows do the work. A new version means changing address, hash and inner path there
+- uninstalling removes only schedules whose program is in the installation folder; backups, log and settings stay
+- dist/wimlib holds only wimlib-imagex.exe, libwim-15.dll and the licence texts
+- rejected: Inno Setup (not on this PC); NSIS 3.11 is in %LOCALAPPDATA%\tauri\NSIS
+- tags: installer, cloud, nsis

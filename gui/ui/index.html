@@ -79,6 +79,7 @@
         </div>
         <div id="versions-title" class="title">
           <h2>نسخه‌ها</h2>
+          <button id="send" class="quiet">ارسال به ابر</button>
           <button id="compact" class="quiet">آزاد کردن فضای نسخه‌های حذف‌شده</button>
         </div>
         <ol id="versions" aria-label="نسخه‌های پشتیبان"></ol>
@@ -151,6 +152,8 @@
         <fieldset class="set">
           <legend>در کجا</legend>
           <button id="set-to" class="field"><span></span></button>
+          <label class="check"><input type="checkbox" id="set-cloud">پس از هر پشتیبان، نسخه‌ای هم به ابر فرستاده شود</label>
+          <p id="cloud-hint" class="hint"></p>
         </fieldset>
         <fieldset class="set">
           <legend>چه وقت</legend>
@@ -259,6 +262,11 @@
           <label class="check"><input type="checkbox" id="app-logon">با ورود به ویندوز، برنامه کنار ساعت باز شود</label>
           <p class="hint">پشتیبان‌های زمان‌بندی‌شده به این نیاز ندارند؛ خود ویندوز آن‌ها را اجرا می‌کند، حتی وقتی برنامه بسته است.</p>
           <label class="check"><input type="checkbox" id="app-stay">با بستن پنجره، برنامه کنار ساعت بماند</label>
+        </fieldset>
+        <fieldset class="set">
+          <legend>نسخه ابری</legend>
+          <p class="hint">نسخه دوم فایل پشتیبان، برای روزی که رایانه و دیسک پشتیبان با هم از دست بروند. پیش از ارسال رمزنگاری می‌شود و هر بار فقط بخش‌های تازه می‌رود.</p>
+          <div id="cloud"></div>
         </fieldset>
         <fieldset class="set">
           <legend>ظاهر</legend>

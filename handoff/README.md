@@ -15,12 +15,13 @@ and restore from a WinPE USB disk (one partition, or a whole GPT disk) including
 (1.14.5, bundled in `dist/wimlib`), diskpart, bcdboot, reg and schtasks. UEFI/GPT only. CLI output is English because
 the WinPE console cannot show Persian. Modules: `lib` (CLI), `backup`, `restore`, `rescue` (window of the recovery disk in Persian or English,
 drawn by `canvas`; `AWBack rescue`), `media` (USB, ISO), `disk` (Win32), `wim`
-(wimlib-imagex), `browse` (file tree through libwim-15.dll). `gui/` is the window, Persian by default and English on choice (texts: `gui/ui/lang.js`; Tauri 2, plain HTML/CSS/JS in
+(wimlib-imagex), `cloud` (second copy through restic and rclone), `browse` (file tree through libwim-15.dll). `gui/` is the window, Persian by default and English on choice (texts: `gui/ui/lang.js`; Tauri 2, plain HTML/CSS/JS in
 `gui/ui`, no npm): it reads through the library and runs `AWBack.exe` for every long or changing job. WinPE gets only the CLI.
 
 ## Build / test / run
 - Build: `cargo build --release --workspace`, then copy `AWBack.exe` and `AWBack-gui.exe` from `target\release` to `dist`. The CRT is linked statically
   (`.cargo/config.toml`); WinPE needs that.
+- Installer: `makensis setup\AWBack.nsi` (after the copy to `dist`) writes `dist\AWBack-setup.exe`; makensis is in `%LOCALAPPDATA%\tauri\NSIS`
 - Unit test: `cargo test --lib`; texts without a translation: `node test/lang.mjs`
 - GUI without administrator: debug build, copied next to `AWBack.exe` and `wimlib` (see "Driving the GUI in a test" in NOTES).
 - Folders, exclusions, retention, schedule: `test\e2e-folders.ps1 -Work <folder>`, elevated, about 40 s; works inside the Claude app.

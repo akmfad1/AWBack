@@ -66,3 +66,20 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - the pictures in docs/images (fa and en, 1160x740 at 1.5) were made in headless Chrome over CDP with a made-up window.__TAURI__, so no real names are in them; rescue-*.png come from 'AWBack rescue [--english]' with a made-up WIM, taken with PrintWindow
 - the fonts of the rescue window have no curly quotes
 - tags: gui, language, docs, test
+
+### N-013 · 2026-12-28 · Cloud copy with restic: what it sends
+- idea: --after runs restic 0.20.0 on the folder of the WIM; nothing in AWBack changed. Tried only against a local repository, WIM of 404-703 MB made like AWBack does (LZX:20, append, delete --soft, optimize)
+- append: restic stores only the growth of the file + 1-3 MB; unchanged file: 0; restored WIM had the same SHA-256 and passed verify
+- optimize after changed versions were removed is expensive: 208 of 634 MB and 237 of 557 MB were stored again. Folder plans have --compact on by default, so for the cloud compact rarely
+- the repository grows until 'forget --keep-last 1 --prune' (1239 -> 661 MB)
+- restore 'latest:/C/path/of/the/folder'; plain 'latest' rebuilds C:\Users and ends with exit code 1 on its timestamp
+- not tried: a real cloud, resuming after a broken connection, WinPE, a WIM of hundreds of GB
+- tags: cloud, restic, retention
+
+### N-014 · 2026-12-28 · Testing the cloud copy without a cloud
+- 'rclone serve s3 DIR --addr 127.0.0.1:9100 --auth-key K,S' and 'rclone serve sftp DIR --authorized-keys PUB --user U' stand in for the storages; set ProgramData and RESTIC_CACHE_DIR to a test folder so that the real cloud.dat stays out of it
+- Google sign-in: RCLONE_DRIVE_AUTH_URL and RCLONE_DRIVE_TOKEN_URL can point to a small local server; googleapis.com was not reachable from the Claude app
+- restic reads the value of -o as CSV: quote the whole and double the inner quotes
+- restic tries a wrong S3 key or a dead server for 15 minutes; 'cloud connect' stops it after 45 s
+- a window started from node needs only one ProgramData in its environment (Git Bash adds PROGRAMDATA)
+- tags: cloud, test, restic

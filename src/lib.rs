@@ -3,6 +3,7 @@
 pub mod backup;
 pub mod browse;
 mod canvas;
+pub mod cloud;
 pub mod disk;
 mod media;
 mod rescue;
@@ -80,6 +81,11 @@ enum Cmd {
     Discard { image: PathBuf },
     /// Rewrite an image file to free the space of removed backups
     Compact { image: PathBuf },
+    /// Keep an encrypted second copy of image files in a cloud
+    Cloud {
+        #[command(subcommand)]
+        command: cloud::CloudCmd,
+    },
     /// Show disks, partitions and drive letters
     Disks,
     /// Restore a backup; asks for whatever is not given (administrator)
@@ -162,6 +168,9 @@ pub struct BackupArgs {
     /// Command to run after the backup, also when the backup or the command before it failed
     #[arg(long)]
     after: Option<String>,
+    /// Send the image file to the storage of `cloud connect` afterwards
+    #[arg(long)]
+    cloud: bool,
     /// Do nothing if the backup disk is not connected or today's backup is done; runs of `schedule --on` do
     #[arg(long)]
     if_due: bool,
@@ -356,6 +365,7 @@ pub fn run() -> Result<()> {
         Cmd::Move { from, backup, when } => backup::move_image(&from, &backup, &when),
         Cmd::Discard { image } => backup::discard(&image),
         Cmd::Compact { image } => wim::compact(&image),
+        Cmd::Cloud { command } => cloud::run(&command),
         Cmd::Disks => {
             print_disks();
             Ok(())

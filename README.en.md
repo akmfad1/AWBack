@@ -14,10 +14,12 @@ Full backup of a Windows drive, or of some folders, into one WIM file while Wind
 - Schedules by day, week, month or every few hours, or when a disk is connected, you sign in, or the computer is locked.
 - Browse and search the files of any version, and restore a file or a folder.
 - A rescue USB disk or ISO file that brings the whole Windows back, to one drive or a new disk, with BitLocker support.
+- An encrypted second copy in a cloud: S3 storage, your own server over SFTP, or Google Drive.
 - A window in Persian and English, dark and light, and a command line for everything.
 
 The `dist` folder has everything: `AWBack-gui.exe` (the window), `AWBack.exe` (the command line) and the `wimlib` folder. The three
-must stay together.
+must stay together. The installer `AWBack-setup.exe` puts them into `Program Files` and has an option for the tools of the [cloud copy](#cloud-copy).
+Uninstalling also removes the schedules of that installation; backup files, the log and the settings stay.
 
 ## The window
 
@@ -70,14 +72,14 @@ Makes the recovery disk, or the same system as an ISO file.
 
 ### Program settings
 
-Language, opening next to the clock when you sign in, staying there when the window is closed, dark or light, text size, and when to warn.
+Language, the [cloud copy](#cloud-copy), opening next to the clock when you sign in, staying there when the window is closed, dark or light, text size, and when to warn.
 Scheduled backups are run by the Task Scheduler of Windows and do not need the program to be open; you only have to be signed in (a locked
 screen is fine).
 
 The whole Windows cannot be restored in the window, only from the USB disk (or with the `restore` command), because a running Windows cannot
 be replaced.
 
-All commands below except `list`, `verify`, `extract`, `delete`, `compact` and `disks` need an administrator window.
+All commands below except `list`, `verify`, `extract`, `delete`, `compact`, `cloud` and `disks` need an administrator window.
 
 ## Everyday use
 
@@ -138,6 +140,40 @@ versions and its schedule **for good**, and asks for the word `DELETE` first:
   disk is not connected.
 - If a scheduled backup fails, the program shows a message; for failures in a row, once a day.
 - The destination must be NTFS, exFAT or a network folder, and is best on another physical disk.
+
+## Cloud copy
+
+The second copy of the backup file is for the day the computer and the backup disk are lost together. Connect the storage once in “Program settings”,
+then turn on “Send a copy to the cloud after each backup” in the settings of each backup. “Send to the cloud” on the home page sends at once.
+
+The tools for this are optional and do not come with the program: `restic` (about 14 MB) and, for Google Drive, `rclone` (about 32 MB more). Choose them in the
+installer, or press “Download the cloud tools” on that page later. They come from the official GitHub pages of their makers and are checked.
+
+- **S3 storage** (Amazon and others like it): address, bucket, access key and secret key. Make the bucket beforehand and keep it private.
+- **Your own server (SFTP):** the server must accept this computer by an SSH key, without a password.
+- **Google Drive:** in the [Google Cloud Console](https://console.cloud.google.com) make a project, turn on the Google Drive API, make an OAuth client of the type
+  Desktop app and publish the app (while it is in testing, the sign-in ends after seven days). Type its client ID and client secret in the
+  program and sign in in the browser. AWBack sees only its own files in the drive.
+
+```powershell
+.\AWBack.exe cloud tools --google
+.\AWBack.exe cloud connect s3 --endpoint https://s3.example.com --bucket backup --key-id KEY
+.\AWBack.exe cloud connect sftp --host example.com --user backup
+.\AWBack.exe cloud connect google --client-id ID
+.\AWBack.exe backup --to F:\Backup --cloud
+.\AWBack.exe cloud send F:\Backup\PC-C.wim
+.\AWBack.exe cloud list
+.\AWBack.exe cloud get 1a2b3c4d --to D:\Restore
+```
+
+- **Write the password for the copies down somewhere outside this computer.** The data is encrypted with it before it is sent; without it nobody can open the copies.
+- Only new parts are sent each time, but the whole file is read from the disk. Freeing the space of old versions (`compact`) changes a large part of the file,
+  which is then sent again; do that once in a while, not after every backup.
+- Sending a large file for the first time can take days. After an interruption the next run continues from about the same place.
+- The last two copies of each file stay in the cloud. If sending fails, the backup itself is still there and the program shows a message.
+- To restore, first download the whole file (on another computer: open the program and connect the same storage with the same password), then use it like any
+  other backup file. The rescue USB disk does not connect to the cloud.
+- Keys and passwords are kept in `C:\ProgramData\AWBack\cloud.dat`, encrypted by Windows so that only this Windows user can open them.
 
 ## Recovery USB disk (once)
 
@@ -201,7 +237,9 @@ powershell -ExecutionPolicy Bypass -File test\e2e.ps1 -Work C:\Temp\wbtest
 powershell -ExecutionPolicy Bypass -File test\e2e-folders.ps1 -Work C:\Temp\wbtest2
 ```
 
-`lang.mjs` finds texts of the window without a translation. `e2e-folders.ps1` tests folders, exclusions, retention, commands, schedules, events, renaming, moving and
-deleting. `e2e.ps1` runs in a normal administrator window (not inside the Claude app, where `reg load` does not work) and works only on its own
+`lang.mjs` finds texts of the window without a translation. `e2e-folders.ps1` tests folders, exclusions, retention, commands, schedules, events, renaming, moving,
+deleting and the cloud copy. `e2e.ps1` runs in a normal administrator window (not inside the Claude app, where `reg load` does not work) and works only on its own
 virtual disks. The result is in `log.txt` of the same folder. With `-Bootable` the disks are kept for a virtual machine.
+The test of the cloud copy needs `dist/cloud`, which `AWBack.exe cloud tools --google` makes; the versions and hashes of the two programs are in `src/cloud.rs`.
+The installer is made with NSIS: `makensis setup\AWBack.nsi`, after the programs were copied to `dist`.
 `wimlib-imagex` is licensed under GPL version 3; the text is in `dist/wimlib`.

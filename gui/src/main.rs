@@ -3,7 +3,7 @@
 
 #![windows_subsystem = "windows"]
 
-use awback::{backup, browse, disk, wim};
+use awback::{backup, browse, cloud, disk, wim};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::fs;
@@ -140,6 +140,31 @@ fn files(app: State<App>, image: PathBuf, index: u32, folder: &str, search: &str
     Ok(found.map(|e| File { path: e.path, dir: e.dir, size: e.size, modified: e.modified }).collect())
 }
 
+/// Where copies go, or nothing if no storage is connected.
+#[tauri::command(async)]
+fn cloud_place() -> Option<String> {
+    cloud::place()
+}
+
+#[tauri::command]
+fn cloud_tools(google: bool) -> bool {
+    cloud::has_tools(google)
+}
+
+#[derive(Serialize)]
+struct CloudCopy {
+    id: String,
+    name: String,
+    time: String,
+    bytes: u64,
+}
+
+#[tauri::command(async)]
+fn cloud_copies() -> Answer<Vec<CloudCopy>> {
+    let copies = cloud::copies().map_err(text)?.into_iter();
+    Ok(copies.map(|c| CloudCopy { id: c.id, name: c.name, time: c.time, bytes: c.bytes }).collect())
+}
+
 #[tauri::command]
 fn show_folder(path: PathBuf) -> Answer<()> {
     let mut explorer = Command::new("explorer");
@@ -219,6 +244,8 @@ struct Plan {
     keep_first: bool,
     compact: bool,
     #[serde(default)]
+    cloud: bool,
+    #[serde(default)]
     max_gb: Option<u32>,
     verify: bool,
     compression: String,
@@ -261,6 +288,7 @@ impl Plan {
         list.push(format!("--{}={}", if self.keep_days { "keep-days" } else { "keep" }, self.keep).into());
         list.extend(self.keep_first.then(|| "--keep-first".into()));
         list.extend(self.compact.then(|| "--compact".into()));
+        list.extend(self.cloud.then(|| "--cloud".into()));
         list.extend(self.max_gb.map(|gb| format!("--max-size={}", gb * 1024).into()));
         list.push(format!("--compression={}", self.compression).into());
         list.extend(self.low_priority.then(|| "--low-priority".into()));
@@ -309,6 +337,13 @@ enum Job {
     /// Model and size are what the user saw, to be sure that the number still means the same disk.
     Usb { disk: u32, model: String, size: u64 },
     Iso { file: PathBuf },
+    /// Downloads what the cloud copy needs.
+    Tools { google: bool },
+    /// Options of `cloud connect`, and the answers to its questions.
+    Connect { options: Vec<String>, secrets: Vec<String> },
+    Disconnect,
+    Send { image: PathBuf },
+    Get { id: String, to: PathBuf },
 }
 
 impl Job {
@@ -352,6 +387,17 @@ impl Job {
                 args(&[&"usb", &"--disk", &disk.to_string()])
             }
             Job::Iso { file } => args(&[&"iso", file]),
+            Job::Tools { google: false } => args(&[&"cloud", &"tools"]),
+            Job::Tools { google: true } => args(&[&"cloud", &"tools", &"--google"]),
+            Job::Connect { options, secrets } => {
+                answer = secrets.join("\n") + "\n";
+                let mut list = args(&[&"cloud", &"connect"]);
+                list.extend(options.iter().map(OsString::from));
+                list
+            }
+            Job::Disconnect => args(&[&"cloud", &"disconnect"]),
+            Job::Send { image } => args(&[&"cloud", &"send", image]),
+            Job::Get { id, to } => args(&[&"cloud", &"get", id, &"--to", to]),
         };
         Ok((list, answer))
     }
@@ -535,8 +581,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
-            drives, backups, files, show_folder, shutdown, opens_at_logon, set_open_at_logon, stay_after_close,
-            use_language, messages, show_message, close_message, start, cancel
+            drives, backups, files, cloud_place, cloud_tools, cloud_copies, show_folder, shutdown, opens_at_logon,
+            set_open_at_logon, stay_after_close, use_language, messages, show_message, close_message, start, cancel
         ])
         .setup(|app| {
             add_tray(app)?;

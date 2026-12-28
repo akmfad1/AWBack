@@ -283,6 +283,16 @@ option::checkmark { display: none; }
 #settings #remove-plan { margin-inline: -10px auto; }
 #settings .bar .main { margin-inline-start: 0; }
 
+#cloud .choices, #cloud > .button { margin-top: 10px; }
+#cloud .line span { min-width: 12em; }
+#cloud .quiet { margin-inline-start: -10px; }
+#copies .quiet { margin-inline-start: 0; }
+#cloud-place { font: 13px/1.7 Consolas, monospace; margin-top: 8px; user-select: text; }
+#send { margin-inline-start: auto; }
+#copies { margin: 8px 0; }
+#copies li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#copies span { color: var(--text-2); }
+
 /* Rescue USB disk */
 #usb { padding-top: 0; }
 #usb .scroll { padding-top: 22px; }

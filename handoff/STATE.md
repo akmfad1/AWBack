@@ -2,20 +2,16 @@
 Updated: 2026-12-28 · by: Claude Opus 5.6
 
 ## Active task
-English version (D-026, N-012): window, messages, tray, recovery window, README in two languages with pictures. Done, built in
-`dist`, tested, committed and pushed on `main`.
+Cloud copy (D-027, N-013, N-014): S3, SFTP and Google Drive through restic and rclone in `dist/cloud`; CLI `cloud ...`, `backup --cloud`, window,
+README, test. The tools are an optional download (button, or option of the installer `setup/AWBack.nsi`, D-028). Built in `dist`, committed and pushed on `main`.
 
 ## Done recently (2026-12-28)
-- Language in the program settings. Window tried over CDP 22/22 in both languages (made-up backup, a real check job after the change).
-  Recovery window in English: a made-up ISO with the new `startnet.cmd` line started in VMware and restored to a whole empty disk to the end.
-- No made-up backup of C: any more: an empty list shows a page with only the button for a new backup (D-025).
-  The name is the first thing on the page of a new backup. Tried over CDP 20/20.
-- The tabs of a backup are hidden on the two program pages (settings, rescue USB); messages close by themselves (6 s, 60 s with a button), an error
-  with raw text stays. Tried over CDP 18/18.
-- `e2e-folders.ps1` 41/41 (names for drives, move, discard, retry), window test over CDP 27/27 with made-up backups.
-- Recovery window tried in WinPE: one partition, whole disk, stopping during the check, console and restart buttons. `restore` in text is still there.
+- Cloud: S3 and SFTP tried against local servers (connect, wrong key and password, send, two copies stay, download identical), rclone path with a
+  local folder, a killed send, the Google sign-in with a stand-in. Window over CDP 17/17 in both languages.
+- English version, language setting, README in two languages with pictures (D-026, N-012). Recovery window tried in WinPE.
 
 ## Next steps
+0. Run the installer `dist\AWBack-setup.exe` once for real; run `e2e-folders.ps1` elevated (new cloud part, never run yet), then connect a real storage and send a small folder backup.
 1. The folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
    window (tasks hold the full path), and fix the path in the `projects` registry.
 2. User opens `dist\AWBack-gui.exe`; the list of backups made with the old name must still be there.
@@ -23,11 +19,12 @@ English version (D-026, N-012): window, messages, tray, recovery window, README 
 4. Make the rescue USB again (older ones have only the text), start the real PC from it, walk to the confirmation page and go back.
 
 ## Left out on purpose
-Splitting (NTFS/exFAT only), incremental chains, nonstop, mobile, cloud. Second copy: a second folder plan.
+Splitting (NTFS/exFAT only), incremental chains, nonstop, mobile. Second copy: a second folder plan.
 Not there yet, on request: runs while nobody is signed in, delay of missed runs, all hidden or system files left out, paths left out with
 several folders, e-mail.
 
 ## Untested / needs the user
+- Cloud: `backup --cloud` as a whole (needs an administrator), a real S3, server or Google Drive, a file of hundreds of GB.
 - English: a recovery USB or ISO made by the program itself (needs an administrator; the ISO of the test was put together by hand), the menu
   next to the clock (only that setting it gives no error), the message of a real failed schedule. `e2e-folders.ps1` was not run again (needs an administrator).
 - `C:\awb-shot` holds a made-up `PC-C.wim` of a test; delete it, or the recovery window lists it.
@@ -51,6 +48,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · c70a3c4 2026-12-28 Put the name first on the page of a new backup · 20 uncommitted
-**Last log entry:** 2026-12-28 14:02 · main@c70a3c4 · English version, language setting, README in two languages with pictures
+**Git:** main · 398659e 2026-12-28 Add English, chosen in the program settings; README in two languages · 52 uncommitted
+**Last log entry:** 2026-12-28 14:58 · main@398659e · Cloud copy (S3, SFTP, Google Drive), optional tools, installer
 <!-- auto:end -->
