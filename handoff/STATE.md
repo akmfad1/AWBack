@@ -20,7 +20,6 @@ rename, move, delete) are done, built in `dist` and tested (D-021 to D-024). Com
 2. User opens `dist\AWBack-gui.exe`; the list of backups made with the old name must still be there.
 3. User sets up the folder backup that Acronis does now (7 days, 15:01 daily), then takes the first backup of C (about 470 GB, NTFS or exFAT).
 4. Make the rescue USB again (older ones have only the text), start the real PC from it, walk to the confirmation page and go back.
-5. `dist\AWBack-gui.old.exe` is the window that was running during the build; delete it when the program was closed once.
 
 ## Left out on purpose
 Splitting (NTFS/exFAT only), incremental chains, nonstop, mobile, cloud. Second copy: a second folder plan.
@@ -48,6 +47,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 88c7c17 2026-12-28 Add a menu for each backup, an exclusion list, retry, rename, move an… · 1 uncommitted
-**Last log entry:** 2026-12-28 11:46 · main@6d860c7 · Acronis-like menu, exclusions with + and -, cards, retry, shutdown, rename, move, delete
+**Git:** main · a20a6a8 2026-12-28 Update the handoff state after the push · 2 uncommitted
+**Last log entry:** 2026-12-28 12:26 · main@a20a6a8 · Deleted dist/AWBack-gui.old.exe
 <!-- auto:end -->
