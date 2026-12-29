@@ -108,6 +108,7 @@ A backup of several folders, with a name of your choice:
 - `--name` works for a drive too (`--source C --name MyDisk`). With different names, one drive can have several separate backups; without a
   name, the file is named after the drive letter.
 - `--exclude` leaves out a name (such as `*.tmp`) or a path (such as `C:\Users\*\Downloads`). With several folders, only names are accepted.
+- Files that are only online (OneDrive, or a phone connected with Phone Link) have no content on the disk and are not in the backup; the output says how many.
 - `--keep-days` keeps the versions of the last few days instead of a number of versions. The latest version is never deleted.
 - `--keep-first` never deletes the first version.
 - `--max-size 51200` limits the file, in megabytes: the oldest versions are deleted and the file is written again until it is below the limit.

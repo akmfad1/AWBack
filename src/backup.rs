@@ -3,16 +3,17 @@ use anyhow::{Context, Error, Result, bail};
 use clap::ValueEnum;
 use std::ffi::OsString;
 use std::io::{ErrorKind, Read, Write};
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf, absolute};
 use std::ptr::{null, null_mut};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use windows_registry::LOCAL_MACHINE;
 use windows_sys::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSendMessageW,
 };
-use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_SHARE_READ};
 use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, GetCurrentProcess, SetPriorityClass};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
@@ -262,7 +263,6 @@ fn create(args: &BackupArgs) -> Result<String> {
     let size = || std::fs::metadata(&image).map_or(0, |m| m.len());
     let size_before = size();
     let name = now();
-    let exclusions = TempFile::new("exclusions.txt", exclusions(args)?)?;
     let sources = if args.folder.is_empty() {
         vec![PathBuf::from(format!(r"{}:\", args.source))]
     } else {
@@ -278,6 +278,7 @@ fn create(args: &BackupArgs) -> Result<String> {
         None => sources.clone(),
     };
     let list = TempFile::new("folders.txt", source_list(&sources, &read_from))?;
+    let exclusions = TempFile::new("exclusions.txt", exclusions(args)? + &online_only(&sources, &read_from))?;
 
     let capture = |command: &str, file: &Path, options: &[&str]| {
         let mut line: Vec<OsString> = vec![command.into()];
@@ -436,6 +437,77 @@ fn exclusions(args: &BackupArgs) -> Result<String> {
         list += &format!("\"{pattern}\"\n");
     }
     Ok(list)
+}
+
+/// Lines for wimlib's list with the files that are only online, such as those of OneDrive or of a phone. Windows
+/// does not fetch them for a snapshot, and a single one would end the whole backup.
+fn online_only(sources: &[PathBuf], read_from: &[PathBuf]) -> String {
+    let (mut list, mut count) = (String::new(), 0);
+    // Without the key no program of this kind is there.
+    for root in cloud_folders().unwrap_or_default() {
+        for (source, from) in sources.iter().zip(read_from) {
+            let (folder, inside) = match (rest_of(&root, source), rest_of(source, &root)) {
+                (Some(rest), _) if rest.as_os_str().is_empty() => (from.clone(), String::new()),
+                (Some(rest), _) => (from.join(rest), format!(r"\{}", rest.display())),
+                (_, Some(_)) => (from.clone(), String::new()),
+                _ => continue,
+            };
+            let mut found = vec![];
+            // A folder that is not there any more stays in the registry.
+            let Ok((files, _)) = find_online_only(&folder, &inside, &mut found) else { continue };
+            count += files;
+            // The paths count for every folder of the backup. Better a failure than a file missing from another one.
+            found.retain(|path| !read_from.iter().any(|other| other != from && other.join(&path[1..]).exists()));
+            list.extend(found.iter().map(|path| format!("\"{path}\"\n")));
+        }
+    }
+    if count > 0 {
+        println!("WARNING: {count} files are only online (in a cloud or on a phone) and are not in the backup.");
+    }
+    list
+}
+
+/// Adds the paths of what is only online to `found`; a folder with nothing else in it counts as one path.
+/// Returns the number of such files and whether there is something else.
+fn find_online_only(folder: &Path, inside: &str, found: &mut Vec<String>) -> std::io::Result<(usize, bool)> {
+    let (mut files, mut others, before) = (0, false, found.len());
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let data = entry.metadata()?;
+        let path = format!(r"{inside}\{}", entry.file_name().display());
+        if data.is_dir() && let Ok((more, other)) = find_online_only(&entry.path(), &path, found) {
+            files += more;
+            others |= other;
+        } else if data.file_attributes() & FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS != 0 {
+            files += 1;
+            found.push(path);
+        } else {
+            others = true;
+        }
+    }
+    if files > 0 && !others && !inside.is_empty() {
+        found.truncate(before);
+        found.push(inside.into());
+    }
+    Ok((files, others))
+}
+
+/// The folders that programs such as OneDrive and Phone Link have registered, of all users.
+fn cloud_folders() -> windows_registry::Result<Vec<PathBuf>> {
+    let list = LOCAL_MACHINE.open(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager")?;
+    let mut folders = vec![];
+    for name in list.keys()? {
+        if let Ok(users) = list.open(format!(r"{name}\UserSyncRoots")) {
+            folders.extend(users.values()?.filter_map(|(_, path)| String::try_from(path).ok()).map(PathBuf::from));
+        }
+    }
+    Ok(folders)
+}
+
+/// What comes after `folder` in `path`, in upper or lower case.
+fn rest_of<'a>(path: &'a Path, folder: &Path) -> Option<&'a Path> {
+    let mut parts = path.components();
+    folder.components().all(|part| parts.next().is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(part))).then(|| parts.as_path())
 }
 
 /// Refuses what cannot work, before anything is written.
@@ -913,6 +985,21 @@ mod tests {
         ] {
             assert_eq!(list(folders, pattern), None, "{pattern}");
         }
+    }
+
+    #[test]
+    fn a_folder_with_only_online_files_is_one_path() {
+        let folder = std::env::temp_dir().join(format!("AWBack-online-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join(r"a\b")).unwrap();
+        std::fs::write(folder.join(r"a\b\local"), "x").unwrap();
+        // Windows does not let a test set the attribute, so only what is left alone can be seen here.
+        assert_eq!(find_online_only(&folder, "", &mut vec![]).unwrap(), (0, true));
+        std::fs::remove_dir_all(folder).unwrap();
+        let rest = |path, folder| rest_of(Path::new(path), Path::new(folder)).map(|rest| rest.display().to_string());
+        assert_eq!(rest(r"C:\Users\a\OneDrive", r"c:\").unwrap(), r"Users\a\OneDrive");
+        assert_eq!(rest(r"C:\Users\a", r"C:\users\A").unwrap(), "");
+        assert_eq!(rest(r"C:\Users\ab", r"C:\Users\a"), None);
+        assert_eq!(rest(r"C:\Users", r"C:\Users\a"), None);
     }
 
     #[test]
