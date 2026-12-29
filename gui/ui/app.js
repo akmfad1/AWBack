@@ -271,12 +271,17 @@ function status(p, state) {
   if (failure) return ["alarm", onlyAfter(failure) ?? t`آخرین پشتیبان ناموفق بود.`, failure, t`آخرین اجرا ناموفق بود`];
   if (!newest) return ["alarm", t`هنوز پشتیبانی ندارید.`, p.drive ? t`اولین بار کل درایو خوانده می‌شود و چند ساعت طول می‌کشد. رایانه را روشن بگذارید.` : t`اولین بار همه پوشه‌ها خوانده می‌شوند.`, t`بدون نسخه`];
   const days = daysAgo(timeOf(newest.name));
+  const missing = leftOut(state.runs.at(-1));
+  const detail = missing ? t`${number.format(missing[1])} فایل خوانده نشد و در این نسخه نیست. نام آن در گزارش است.` : "";
   return days > app.late
-    ? ["late", t`${number.format(days)} روز است پشتیبان نگرفته‌اید.`, "", ago(days)]
-    : ["safe", t`${ago(days)} ذخیره شد.`, "", t`${ago(days)} ذخیره شد`];
+    ? ["late", t`${number.format(days)} روز است پشتیبان نگرفته‌اید.`, detail, ago(days)]
+    : ["safe", t`${ago(days)} ذخیره شد.`, detail, t`${ago(days)} ذخیره شد`];
 }
 
 const failureOf = (run) => run?.[1].match(/^FAILED: (.*)/)?.[1];
+
+/** Number and paths of the files that could not be read in a run that was good otherwise. */
+const leftOut = (run) => run?.[1].match(/^OK, .*?, left out (\d+): (.*?)(?:, sent \d+)?$/);
 
 function numbersOf(run) {
   const numbers = run[1].match(/^OK, (\d+) s, data (\d+), added (\d+), freed (\d+)/)?.slice(1).map(Number);
@@ -868,6 +873,8 @@ function renderReport() {
       row.append(element("dl", {}, fact(t`به فایل اضافه شد`, size(numbers.added)), fact(t`حجم این نسخه`, size(numbers.data)),
         fact(t`مدت`, duration(numbers.seconds)), fact(t`فضای آزادشده`, numbers.freed ? size(numbers.freed) : "—")));
     }
+    const missing = leftOut(run);
+    if (missing) row.append(element("p", { textContent: t`${number.format(missing[1])} فایل خوانده نشد و در این نسخه نیست:` }), element("p", { textContent: missing[2], dir: "ltr" }));
     return row;
   });
   if (!rows.length) rows.push(element("p", { className: "empty", textContent: t`هنوز اجرایی ثبت نشده است.` }));

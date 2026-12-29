@@ -109,6 +109,8 @@ A backup of several folders, with a name of your choice:
   name, the file is named after the drive letter.
 - `--exclude` leaves out a name (such as `*.tmp`) or a path (such as `C:\Users\*\Downloads`). With several folders, only names are accepted.
 - Files that are only online (OneDrive, or a phone connected with Phone Link) have no content on the disk and are not in the backup; the output says how many.
+- A file that cannot be read (a bad place on the disk, for example) does not end the backup. All files are read once to find such files, and the
+  backup starts again without them, which takes longer. The output and the log name them.
 - `--keep-days` keeps the versions of the last few days instead of a number of versions. The latest version is never deleted.
 - `--keep-first` never deletes the first version.
 - `--max-size 51200` limits the file, in megabytes: the oldest versions are deleted and the file is written again until it is below the limit.

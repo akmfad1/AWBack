@@ -278,9 +278,11 @@ fn create(args: &BackupArgs) -> Result<String> {
         None => sources.clone(),
     };
     let list = TempFile::new("folders.txt", source_list(&sources, &read_from))?;
-    let exclusions = TempFile::new("exclusions.txt", exclusions(args)? + &online_only(&sources, &read_from))?;
+    let listed = exclusions(args)? + &online_only(&sources, &read_from);
+    let exclusions = TempFile::new("exclusions.txt", &listed)?;
 
-    let capture = |command: &str, file: &Path, options: &[&str]| {
+    // Returns the files that could not be read and are not in the backup.
+    let capture = |command: &str, file: &Path, options: &[&str]| -> Result<Vec<String>> {
         let mut line: Vec<OsString> = vec![command.into()];
         if args.folder.is_empty() {
             line.extend([read_from[0].clone().into(), file.into(), name.clone().into()]);
@@ -293,26 +295,45 @@ fn create(args: &BackupArgs) -> Result<String> {
         // the drive has in WinPE while restoring.
         line.extend(["--norpfix"].iter().chain(options).map(OsString::from));
         line.push(format!("--config={}", exclusions.0.display()).into());
-        if snapshot.is_some() {
+        if in_use && snapshot.is_none() {
+            line.push("--snapshot".into());
+        }
+        let run = || {
+            if snapshot.is_none() {
+                return wim::run(&line);
+            }
             let on_hard_disk = |path: &Path| {
                 let place = drive_of(path).ok().flatten().and_then(|letter| disk::find_volume(letter).ok()?.place);
                 place.is_some_and(|place| disk::has_a_head(place.0))
             };
             let ahead = sources.iter().zip(&read_from).filter(|(path, _)| !on_hard_disk(path)).map(|(_, from)| from.clone());
-            vss::with_files_opened_ahead(ahead.collect(), || wim::run(&line))?;
-        } else {
-            if in_use {
-                line.push("--snapshot".into());
+            vss::with_files_opened_ahead(ahead.collect(), || wim::run(&line))
+        };
+        let mut left_out = vec![];
+        if let Err(e) = run() {
+            // Without the snapshot, files that are in use would count too.
+            if !wim::could_not_read(&e) || (in_use && snapshot.is_none()) {
+                return Err(e);
             }
-            wim::run(&line)?;
+            println!("WARNING: {e:#}\nReading all files to find those that cannot be read. Then the backup starts again without them.");
+            let list;
+            (list, left_out) = unreadable(&sources, &read_from, &listed);
+            if left_out.is_empty() {
+                return Err(e);
+            }
+            std::fs::write(&exclusions.0, listed + &list)?;
+            run()?;
         }
         drop(snapshot);
-        if args.no_verify { Ok(()) } else { wim::verify(file) }
+        if !args.no_verify {
+            wim::verify(file)?;
+        }
+        Ok(left_out)
     };
-    if image.exists() {
+    let left_out = if image.exists() {
         // Data that is already in the file is stored only once. --update-of would be faster, but it
         // trusts timestamps, which Windows does not update for files held open (databases).
-        capture("append", &image, &[])?;
+        capture("append", &image, &[])?
     } else {
         let partial = image.with_extension("wim.partial");
         // Level 20 of LZX comes close to the size of the default level in much less time.
@@ -322,9 +343,10 @@ fn create(args: &BackupArgs) -> Result<String> {
             Compression::Normal => "--compress=LZX:20",
             Compression::High => "--compress=LZX:100",
         };
-        capture("capture", &partial, &[compress])?;
+        let left_out = capture("capture", &partial, &[compress])?;
         std::fs::rename(&partial, &image)?;
-    }
+        left_out
+    };
     let size_full = size();
 
     // Old backups go only after the new one is known to be good.
@@ -358,8 +380,12 @@ fn create(args: &BackupArgs) -> Result<String> {
         }
     }
     println!("Backup {name} is in {}", image.display());
+    let left_out = match left_out.as_slice() {
+        [] => String::new(),
+        files => format!(", left out {}: {}", files.len(), files[..files.len().min(5)].join("; ")),
+    };
     Ok(format!(
-        "{} s, data {}, added {}, freed {}",
+        "{} s, data {}, added {}, freed {}{left_out}",
         started.elapsed().as_secs(),
         images.last().map_or(0, |i| i.bytes),
         size_full.saturating_sub(size_before),
@@ -456,8 +482,7 @@ fn online_only(sources: &[PathBuf], read_from: &[PathBuf]) -> String {
             // A folder that is not there any more stays in the registry.
             let Ok((files, _)) = find_online_only(&folder, &inside, &mut found) else { continue };
             count += files;
-            // The paths count for every folder of the backup. Better a failure than a file missing from another one.
-            found.retain(|path| !read_from.iter().any(|other| other != from && other.join(&path[1..]).exists()));
+            found.retain(|path| only_in(from, read_from, path));
             list.extend(found.iter().map(|path| format!("\"{path}\"\n")));
         }
     }
@@ -465,6 +490,29 @@ fn online_only(sources: &[PathBuf], read_from: &[PathBuf]) -> String {
         println!("WARNING: {count} files are only online (in a cloud or on a phone) and are not in the backup.");
     }
     list
+}
+
+/// Paths on wimlib's list count for every folder of the backup. Better a failure than a file missing from another one.
+fn only_in(from: &Path, read_from: &[PathBuf], path: &str) -> bool {
+    !read_from.iter().any(|other| other != from && other.join(&path[1..]).exists())
+}
+
+/// Lines for wimlib's list with the files that cannot be read and are not `listed` yet, and the paths of these files.
+fn unreadable(sources: &[PathBuf], read_from: &[PathBuf], listed: &str) -> (String, Vec<String>) {
+    let (mut list, mut files) = (String::new(), vec![]);
+    for (source, from) in sources.iter().zip(read_from) {
+        for file in vss::unreadable(from) {
+            let Ok(rest) = file.strip_prefix(from) else { continue };
+            let path = format!(r"\{}", rest.display());
+            let known = Path::new(&path).ancestors().any(|part| listed.lines().any(|line| Path::new(line.trim_matches('"')) == part));
+            if !known && only_in(from, read_from, &path) {
+                list += &format!("\"{path}\"\n");
+                files.push(source.join(rest).display().to_string());
+                println!("WARNING: cannot be read and is not in the backup: {}", source.join(rest).display());
+            }
+        }
+    }
+    (list, files)
 }
 
 /// Adds the paths of what is only online to `found`; a folder with nothing else in it counts as one path.

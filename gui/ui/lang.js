@@ -196,6 +196,8 @@ const EN = {
   "پایان جست‌وجو": "End search",
   "انتخاب {0}": "Select {0}",
   "انجام شد": "Done",
+  "{0} فایل خوانده نشد و در این نسخه نیست. نام آن در گزارش است.": "{0} {0|file|files} could not be read and {0|is|are} not in this version. See the report for the {0|name|names}.",
+  "{0} فایل خوانده نشد و در این نسخه نیست:": "{0} {0|file|files} could not be read and {0|is|are} not in this version:",
   "به فایل اضافه شد": "Added to the file",
   "مدت": "Time taken",
   "فضای آزادشده": "Space freed",

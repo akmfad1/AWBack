@@ -4,8 +4,8 @@
 use crate::{disk, drive_of};
 use anyhow::{Context, Result, bail};
 use std::ffi::c_void;
-use std::fs::{File, ReadDir};
-use std::io::Read;
+use std::fs::{File, Metadata, ReadDir};
+use std::io::{BufReader, ErrorKind, Read, copy, sink};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
@@ -227,19 +227,17 @@ pub fn with_files_opened_ahead<T>(folders: Vec<PathBuf>, work: impl FnOnce() -> 
 /// Files up to this size are mostly in NTFS's own table and have no place of their own on the disk.
 const SMALL: u64 = 700;
 
-/// In the order in which wimlib reads them, or it would come to files that are not open yet: first those without a place
-/// on the disk, then the others by their place.
-fn open_files(mut folders: Vec<PathBuf>, done: &AtomicBool) {
+/// All files that are not empty, with their sizes, without the files and folders to `skip`.
+fn files(mut folders: Vec<PathBuf>, skip: fn(&Metadata) -> bool) -> impl Iterator<Item = (u64, PathBuf)> + Send {
     let mut entries = None;
-    let walk = std::iter::from_fn(|| loop {
+    std::iter::from_fn(move || loop {
         let Some(entry) = entries.as_mut().and_then(|entries: &mut ReadDir| entries.next()) else {
             entries = std::fs::read_dir(folders.pop()?).ok();
             continue;
         };
         let Ok(entry) = entry else { continue };
         let Ok(found) = entry.metadata() else { continue };
-        // Links lead out of the snapshot, and files that are only in OneDrive would be downloaded.
-        if found.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        if skip(&found) {
             continue;
         }
         if found.is_dir() {
@@ -247,7 +245,28 @@ fn open_files(mut folders: Vec<PathBuf>, done: &AtomicBool) {
         } else if found.len() > 0 {
             return Some((found.len(), entry.path()));
         }
+    })
+}
+
+/// Reads all files of a folder and returns those that cannot be read.
+pub fn unreadable(folder: &Path) -> Vec<PathBuf> {
+    let found = Mutex::new(vec![]);
+    // Links lead out of the snapshot.
+    on_threads(files(vec![folder.into()], Metadata::is_symlink), &AtomicBool::new(false), |(_, file)| {
+        let result = File::open(&file).and_then(|content| copy(&mut BufReader::with_capacity(1 << 20, content), &mut sink()));
+        // wimlib may open more files than an administrator.
+        if result.is_err_and(|e| !matches!(e.kind(), ErrorKind::PermissionDenied | ErrorKind::NotFound)) {
+            found.lock().unwrap().push(file);
+        }
     });
+    found.into_inner().unwrap()
+}
+
+/// In the order in which wimlib reads them, or it would come to files that are not open yet: first those without a place
+/// on the disk, then the others by their place.
+fn open_files(folders: Vec<PathBuf>, done: &AtomicBool) {
+    // Links lead out of the snapshot, and files that are only in OneDrive would be downloaded.
+    let walk = files(folders, |found| found.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0);
     // What cannot be opened is left to wimlib, which reports it.
     let open = |file: &Path| drop(File::open(file).and_then(|mut file| file.read(&mut [0; 65536])));
     let others = Mutex::new(vec![]);
@@ -293,6 +312,22 @@ mod tests {
         }
         open_files(vec![folder.clone()], &AtomicBool::new(false));
         assert_eq!(with_files_opened_ahead(vec![folder.clone()], || 5), 5);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn only_the_file_that_cannot_be_read_is_found() {
+        let folder = std::env::temp_dir().join(format!("AWBack-unreadable-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("a")).unwrap();
+        for name in ["good", "بد"] {
+            std::fs::write(folder.join("a").join(name), vec![1; 3 << 20]).unwrap();
+        }
+        // Another handle cannot read what is locked; opening the file still works.
+        let locked = File::open(folder.join(r"a\بد")).unwrap();
+        locked.lock().unwrap();
+        assert_eq!(unreadable(&folder), [folder.join(r"a\بد")]);
+        drop(locked);
+        assert!(unreadable(&folder).is_empty());
         std::fs::remove_dir_all(folder).unwrap();
     }
 

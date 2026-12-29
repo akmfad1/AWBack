@@ -1,10 +1,11 @@
 //! Calls to wimlib-imagex.exe, which is expected in a `wimlib` folder next to this program.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, bail};
 use std::ffi::OsStr;
+use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 pub struct Image {
@@ -29,13 +30,28 @@ pub fn command<S: AsRef<OsStr>>(args: &[S]) -> Result<Command> {
     Ok(cmd)
 }
 
-/// Runs wimlib with its progress shown to the user.
+/// Runs wimlib with its progress shown to the user. Its last messages go into the error, which is what the log gets.
 pub fn run<S: AsRef<OsStr>>(args: &[S]) -> Result<()> {
-    let status = command(args)?.status()?;
+    let mut child = command(args)?.stderr(Stdio::piped()).spawn()?;
+    let mut errors = BufReader::new(child.stderr.take().context("no messages of wimlib")?);
+    let (mut line, mut messages) = (vec![], vec![]);
+    while errors.read_until(b'\n', &mut line)? > 0 {
+        let _ = std::io::stderr().write_all(&line);
+        messages.push(String::from_utf8_lossy(&line).trim().to_string());
+        line.clear();
+    }
+    let status = child.wait()?;
     if !status.success() {
-        bail!("wimlib {} failed ({status})", args[0].as_ref().display());
+        let last = messages[messages.len().saturating_sub(5)..].join(" ");
+        bail!("wimlib {} failed ({status}): {last}", args[0].as_ref().display());
     }
     Ok(())
+}
+
+/// Whether wimlib ended because it could not open (47) or read (50) a file.
+pub fn could_not_read(error: &Error) -> bool {
+    let text = error.to_string();
+    ["(exit code: 47)", "(exit code: 50)"].iter().any(|code| text.contains(code))
 }
 
 pub fn images(wim: &Path) -> Result<Vec<Image>> {
