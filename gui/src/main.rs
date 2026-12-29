@@ -353,6 +353,8 @@ enum Job {
     /// Model and size are what the user saw, to be sure that the number still means the same disk.
     Usb { disk: u32, model: String, size: u64 },
     Iso { file: PathBuf },
+    /// Gets the WinPE add-on from Microsoft.
+    AddOn,
     /// Downloads what the cloud copy needs.
     Tools { google: bool },
     /// Options of `cloud connect`, and the answers to its questions.
@@ -403,6 +405,7 @@ impl Job {
                 args(&[&"usb", &"--disk", &disk.to_string()])
             }
             Job::Iso { file } => args(&[&"iso", file]),
+            Job::AddOn => args(&[&"add-on"]),
             Job::Tools { google: false } => args(&[&"cloud", &"tools"]),
             Job::Tools { google: true } => args(&[&"cloud", &"tools", &"--google"]),
             Job::Connect { options, secrets } => {

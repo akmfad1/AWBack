@@ -3,7 +3,7 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 
 ### N-001 · 2026-12-27 · reg load and bcdboot fail inside the Claude desktop app
 - reg load gives 'The filename or extension is too long' and bcdboot exits 193 in processes started from the app, even elevated.
-- The same reg load worked outside it, and both work in WinPE. Not a AWBack bug: run e2e.ps1 from a normal elevated window.
+- The same reg load worked outside it: run e2e.ps1 from a normal elevated window or a scheduled task. bcdboot was a real bug, not the app (I-012).
 - tags: env, test
 
 ### N-002 · 2026-12-27 · Booting the test disks in VMware
@@ -185,3 +185,13 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - during Running only the timer draws, once a second when a percentage is known. Same backup, one after the other: window 79 s, console 103 s; times in the VM differ widely with the load of the PC, so compare only runs next to each other
 - pictures: made-up PC-C.wim in a folder given a letter with subst (from PowerShell; Git Bash turns 'subst P: /d' into D:/), started with CreateNoWindow; with -WindowStyle Hidden the pictures are black
 - tags: rescue, performance, test
+
+### N-030 · 2026-12-29 · Testing the recovery disk from WinRE in VMware
+- one confirmation of the administrator is enough: an elevated script registers a scheduled task that makes the ISO and runs e2e.ps1; bcdboot and reg load work in it
+- uefi.secureBoot.enabled = "TRUE" in the .vmx tests Secure Boot; two machines cannot be started at the same moment ('The operation was canceled')
+- keys go in with 'vmcli MKS sendKeyEvent <HID code * 65536 + 7> 0 <vmx>' (81 down, 82 up, 40 Enter), text with sendKeySequence; the list of the rescue window wraps around, so count the steps
+- a trial ISO without administrator: a folder and IMAPI2FS from PowerShell
+- a locked disk for the test: a VHD with 'manage-bde -on X: -RecoveryPassword -UsedSpaceOnly'. 'manage-bde -status' in WinRE says that there are no volumes when none is encrypted; that is no fault
+- e2e.ps1 without -Bootable needs bootstr.dll in its small Windows, or bcdboot fails
+- a single disk has to be nvme0:0; as nvme0:1 alone the restored system stops with INACCESSIBLE_BOOT_DEVICE
+- tags: test, vm, winre

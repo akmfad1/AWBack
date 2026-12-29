@@ -1,4 +1,4 @@
-use crate::{backup, confirm_erase, disk, drive_of, system_letter, tool, wim};
+use crate::{backup, cloud, confirm_erase, disk, drive_of, system_letter, tool, wim};
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::io::Write;
@@ -19,16 +19,71 @@ use windows::core::{BSTR, HSTRING};
 const STARTNET: &str = "wpeinit\r\n@echo off\r\npath %path%;X:\\AWBack\r\nAWBack rescue{language} || AWBack restore\r\n\
     echo.\r\necho Run \"AWBack restore\" to try again, or \"wpeutil reboot\" to restart.\r\n";
 
-/// Folder of the WinPE add-on.
-fn winpe() -> Result<PathBuf> {
+/// Installer of the WinPE add-on 10.1.26100, the one for Windows 10 and 11, from
+/// https://learn.microsoft.com/windows-hardware/get-started/adk-install
+const ADD_ON: &str = "https://go.microsoft.com/fwlink/?linkid=2289981";
+
+/// The system that the recovery disk starts.
+enum Winpe {
+    /// Image of the recovery environment of this Windows, which has the tools for BitLocker.
+    Recovery(PathBuf),
+    /// Folder of the WinPE add-on.
+    AddOn(PathBuf),
+}
+
+fn winpe() -> Result<Winpe> {
+    if let Some(image) = recovery_image() {
+        return Ok(Winpe::Recovery(image));
+    }
+    add_on()?.map(Winpe::AddOn).context(
+        "this Windows has no recovery environment (see `reagentc /info`); \
+         install the \"Windows PE add-on for the Windows ADK\" from Microsoft, which `AWBack add-on` downloads",
+    )
+}
+
+/// It is mostly on a hidden partition, and in System32 while it is switched off.
+fn recovery_image() -> Option<PathBuf> {
+    let system = windows().join("System32");
+    let info = Command::new(system.join("reagentc.exe")).arg("/info").output().ok()?;
+    let info = String::from_utf8_lossy(&info.stdout);
+    // The words around the path are in the language of Windows.
+    let folder = info.lines().find_map(|line| Some(line[line.find(r"\\?\")?..].trim().into()));
+    let folders = [folder, Some(system.join("Recovery"))];
+    folders.into_iter().flatten().map(|folder| folder.join("Winre.wim")).find(|image| image.exists())
+}
+
+fn add_on() -> Result<Option<PathBuf>> {
     let program_files = std::env::var("ProgramFiles(x86)")?;
-    let winpe = PathBuf::from(program_files).join(
+    let folder = PathBuf::from(program_files).join(
         r"Windows Kits\10\Assessment and Deployment Kit\Windows Preinstallation Environment\amd64",
     );
-    if !winpe.join(r"en-us\winpe.wim").exists() {
-        bail!("install the \"Windows PE add-on for the Windows ADK\" first; not found: {}", winpe.display());
-    }
-    Ok(winpe)
+    Ok(folder.join(r"en-us\winpe.wim").exists().then_some(folder))
+}
+
+fn windows() -> PathBuf {
+    std::env::var_os("SystemRoot").unwrap_or_default().into()
+}
+
+/// Opens the installer of Microsoft, where the user accepts the licence and sees the progress.
+pub fn install_add_on() -> Result<()> {
+    println!("Downloading the WinPE add-on...");
+    let setup = std::env::temp_dir().join(format!("AWBack-adkwinpesetup-{}.exe", std::process::id()));
+    let signed = format!(
+        "$s = Get-AuthenticodeSignature -LiteralPath '{}'; \
+         if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') {{ exit 1 }}",
+        setup.display().to_string().replace('\'', "''")
+    );
+    let result = cloud::fetch(ADD_ON, &setup)
+        .and_then(|_| tool("powershell", &["-NoProfile", "-Command", &signed]).context("the downloaded file is not signed by Microsoft"))
+        .and_then(|_| {
+            println!("Installing the WinPE add-on; go on in the window of Microsoft...");
+            tool(&setup.to_string_lossy(), &[""; 0])
+        });
+    let _ = fs::remove_file(&setup);
+    result?;
+    add_on()?.context("the WinPE add-on was not installed")?;
+    println!("The WinPE add-on is installed. Make the recovery disk now.");
+    Ok(())
 }
 
 pub fn make_usb(number: u32) -> Result<()> {
@@ -74,7 +129,7 @@ pub fn make_iso(file: &Path) -> Result<()> {
     }
     let winpe = winpe()?;
     // Part of every Windows; the ADK has it only in its Deployment Tools. This one does not wait for a key.
-    let windows = PathBuf::from(std::env::var("SystemRoot")?).join("Boot");
+    let windows = windows().join("Boot");
     let boot = windows.join(r"DVD\EFI\en-US\efisys_noprompt.bin");
     if !boot.exists() {
         bail!("the boot file for discs was not found: {}", boot.display());
@@ -119,16 +174,9 @@ fn write_iso(root: &Path, boot: &Path, file: &Path) -> windows::core::Result<()>
     }
 }
 
-fn write_media(winpe: &Path, root: &Path) -> Result<()> {
+fn write_media(winpe: &Winpe, root: &Path) -> Result<()> {
     println!("Copying WinPE...");
-    let status = Command::new("robocopy")
-        .arg(winpe.join("Media"))
-        .arg(root)
-        .args(["/E", "/NJH", "/NJS", "/NFL", "/NDL", "/NP"])
-        .status()?;
-    if status.code().is_none_or(|c| c >= 8) {
-        bail!("robocopy failed ({status})");
-    }
+    copy_boot_files(winpe, root)?;
     // Made on this computer's disk, because USB disks are slow.
     let work = std::env::temp_dir().join(format!("AWBack-usb-{}", std::process::id()));
     fs::create_dir_all(work.join("mount"))?;
@@ -141,16 +189,44 @@ fn write_media(winpe: &Path, root: &Path) -> Result<()> {
     result
 }
 
-fn make_boot_image(winpe: &Path, work: &Path) -> Result<PathBuf> {
+fn copy_boot_files(winpe: &Winpe, root: &Path) -> Result<()> {
+    let Winpe::AddOn(folder) = winpe else {
+        // Every Windows has those of its own setup disc, which starts sources\boot.wim as well.
+        for (from, to) in [(r"DVD\EFI\BCD", r"EFI\Microsoft\Boot\BCD"), (r"DVD\EFI\boot.sdi", r"boot\boot.sdi"), (r"EFI\bootmgfw.efi", r"EFI\Boot\bootx64.efi")] {
+            let (from, to) = (windows().join("Boot").join(from), root.join(to));
+            fs::create_dir_all(to.parent().unwrap())?;
+            fs::copy(&from, to).with_context(|| format!("could not copy {}", from.display()))?;
+        }
+        // With Secure Boot this boot manager stops with 0xc000000f if its signing policies are not there.
+        return robocopy(&windows().join(r"Boot\EFI"), &root.join(r"EFI\Microsoft\Boot"), &["boot.stl", "*.p7b", "*.cip", "/S"]);
+    };
+    robocopy(&folder.join("Media"), root, &["/E"])
+}
+
+fn robocopy(from: &Path, to: &Path, what: &[&str]) -> Result<()> {
+    let status = Command::new("robocopy").arg(from).arg(to).args(what).args(["/NJH", "/NJS", "/NFL", "/NDL", "/NP"]).status()?;
+    if status.code().is_none_or(|c| c >= 8) {
+        bail!("robocopy failed ({status})");
+    }
+    Ok(())
+}
+
+fn make_boot_image(winpe: &Winpe, work: &Path) -> Result<PathBuf> {
     let (boot, startnet) = (work.join("boot.wim"), work.join("startnet.cmd"));
-    fs::copy(winpe.join(r"en-us\winpe.wim"), &boot)?;
-    add_bitlocker(winpe, &boot, &work.join("mount"))?;
+    match winpe {
+        // Without its attributes: it is hidden and belongs to the system.
+        Winpe::Recovery(image) => drop(std::io::copy(&mut fs::File::open(image)?, &mut fs::File::create(&boot)?)?),
+        Winpe::AddOn(folder) => {
+            fs::copy(folder.join(r"en-us\winpe.wim"), &boot)?;
+            add_bitlocker(folder, &boot, &work.join("mount"))?;
+        }
+    }
     fs::write(&startnet, STARTNET.replace("{language}", if backup::english() { " --english" } else { "" }))?;
     add_program(&boot, &startnet)?;
     Ok(boot)
 }
 
-/// Without these packages WinPE cannot open a backup disk that is encrypted with BitLocker.
+/// Without these packages the WinPE of the add-on cannot open a backup disk that is encrypted with BitLocker.
 fn add_bitlocker(winpe: &Path, boot: &Path, mount: &Path) -> Result<()> {
     println!("Adding BitLocker to WinPE, which takes a few minutes...");
     let (boot, mount) = (boot.display(), mount.display());
@@ -191,6 +267,8 @@ fn add_program(boot: &Path, startnet: &Path) -> Result<()> {
     for (from, to) in files {
         writeln!(input, "add \"{}\" \"{to}\"", from.display())?;
     }
+    // The recovery environment starts its own menu with it; without it startnet.cmd runs.
+    writeln!(input, "delete --force \"/Windows/System32/winpeshl.ini\"")?;
     drop(input);
     if !child.wait()?.success() {
         bail!("could not add AWBack to {}", boot.display());

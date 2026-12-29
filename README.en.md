@@ -186,8 +186,8 @@ installer, or press “Download the cloud tools” on that page later. They come
 
 ## Recovery USB disk (once)
 
-The “Windows PE add-on for the Windows ADK” has to be installed. Find the number of the USB disk with `disks`. **The USB disk is erased
-completely.** This takes a few minutes, because BitLocker support is added to WinPE.
+The recovery disk is made from the recovery environment of your own Windows (WinRE), so normally nothing else has to be installed. A USB disk of
+2 GB is enough. Find its number with `disks`. **The USB disk is erased completely.**
 
 ```powershell
 .\AWBack.exe disks
@@ -201,7 +201,14 @@ file of the same name:
 .\AWBack.exe iso D:\AWBack.iso
 ```
 
-The ISO starts only in UEFI mode.
+The ISO starts only in UEFI mode. The USB disk and the ISO also work with Secure Boot switched on, and the computer needs at least 2 GB of memory.
+
+If the recovery environment of Windows is switched off or missing, the program says so. Then the free but large “Windows PE add-on for the Windows
+ADK” from Microsoft is needed. The button “Get it from Microsoft” or this command downloads and opens its installer:
+
+```powershell
+.\AWBack.exe add-on
+```
 
 The window of the USB disk and the ISO is in the language that was chosen in the program settings when they were made; to change it, make them again.
 USB disks made with an old version of the program have only the text mode and should be made again as well.

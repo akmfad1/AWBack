@@ -433,7 +433,7 @@ fn drives(task: Task, source: Option<char>) -> Vec<Drive> {
 
 /// See `make_usb`.
 fn is_recovery_disk(v: &Volume) -> bool {
-    v.label == "AWBACK" && v.fs == "FAT32"
+    v.label == "AWBACK" && matches!(&*v.fs, "FAT32" | "UDF")
 }
 
 fn drive_title(v: &Volume) -> String {

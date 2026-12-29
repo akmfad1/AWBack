@@ -98,7 +98,7 @@ enum Cmd {
         #[arg(long)]
         english: bool,
     },
-    /// ERASE a USB disk and make it a recovery disk (administrator, needs the ADK WinPE add-on)
+    /// ERASE a USB disk and make it a recovery disk (administrator)
     Usb {
         /// Disk number, see `disks`
         #[arg(long)]
@@ -109,6 +109,8 @@ enum Cmd {
         /// File to write, ending with .iso; an existing one is replaced
         file: PathBuf,
     },
+    /// Get the WinPE add-on from Microsoft, for `usb` and `iso` on a computer without the Windows recovery environment
+    AddOn,
 }
 
 #[derive(Args)]
@@ -384,5 +386,6 @@ pub fn run() -> Result<()> {
         Cmd::Rescue { english } => rescue::run(english),
         Cmd::Usb { disk } => media::make_usb(disk),
         Cmd::Iso { file } => media::make_iso(&file),
+        Cmd::AddOn => media::install_add_on(),
     }
 }

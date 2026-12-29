@@ -206,3 +206,12 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - 'AWBack restore' in text still searches
 - left out: backups of folders, a new folder, network shares, choosing another file name
 - tags: rescue, winpe, gui
+
+### D-034 · 2026-12-29 · Recovery USB and ISO from the recovery environment (WinRE) of the running Windows; the ADK only if there is none
+- decision: Winre.wim where `reagentc /info` says, or System32\Recovery while it is switched off; boot files from C:\Windows\Boot. Else the installed ADK add-on; else an error with a button (`AWBack add-on`) that downloads and opens Microsoft's installer
+- why: the ADK is a large download that nobody has; WinRE is in nearly every Windows, is as new as Windows itself, has BitLocker, and holds the network and disk drivers of this computer. An ISO takes 28 s instead of minutes
+- winpeshl.ini is deleted from the copy, so that startnet.cmd runs instead of the menu of WinRE. The original on the hidden partition is only read
+- price: boot.wim is about 1 GB on this computer (sound drivers of 200 MB in it); 2 GB of memory are enough
+- rejected: silent installation of the ADK (its licence is the user's to accept); shipping a WinPE of our own (not allowed)
+- open: only the boot manager signed with the certificate of 2011 is used. A computer that has revoked it needs bootmgfw_EX.efi of C:\Windows\Boot\EFI_EX and efisys_noprompt_EX.bin of DVD_EX
+- tags: winpe, winre, usb, iso

@@ -350,7 +350,12 @@ fn make_bootable(letter: char, esp: char) -> Result<()> {
     if !in_winpe() {
         args.push("/nofirmwaresync");
     }
-    tool("bcdboot", &args)
+    tool("bcdboot", &args).or_else(|error| {
+        // A computer whose Secure Boot has the certificate of 2023 takes the boot files signed with it, which an
+        // older Windows does not have; this takes those it has. The bcdboot of an older WinPE does not know it.
+        args.push("/offline");
+        tool("bcdboot", &args).map_err(|_| error)
+    })
 }
 
 pub fn in_winpe() -> bool {

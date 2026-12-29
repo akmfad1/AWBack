@@ -273,15 +273,12 @@ fn download((name, address, hash, inside): &(&str, &str, &str, &str)) -> Result<
     println!("Downloading {name}...");
     std::fs::create_dir_all(path.parent().unwrap())?;
     let (archive, partial) = (path.with_extension("zip"), path.with_extension("partial"));
-    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32");
     let result = (|| {
-        let mut curl = Command::new(system.join("curl.exe"));
-        curl.args(["--fail", "--location", "--silent", "--show-error", "--retry", "3", "--connect-timeout", "30", "--output"]);
-        quietly(curl.arg(&archive).arg(address).creation_flags(CREATE_NO_WINDOW))?;
+        fetch(address, &archive)?;
         if sha256(&std::fs::read(&archive)?) != *hash {
             bail!("the downloaded {name} is not the published file");
         }
-        let mut tar = Command::new(system.join("tar.exe"));
+        let mut tar = Command::new(system().join("tar.exe"));
         let status = tar.arg("-xOf").arg(&archive).arg(inside).creation_flags(CREATE_NO_WINDOW).stdout(std::fs::File::create(&partial)?).status()?;
         if !status.success() {
             bail!("could not unpack {name} ({status})");
@@ -292,6 +289,16 @@ fn download((name, address, hash, inside): &(&str, &str, &str, &str)) -> Result<
         let _ = std::fs::remove_file(file);
     }
     result
+}
+
+pub fn fetch(address: &str, to: &Path) -> Result<()> {
+    let mut curl = Command::new(system().join("curl.exe"));
+    curl.args(["--fail", "--location", "--silent", "--show-error", "--retry", "3", "--connect-timeout", "30", "--output"]);
+    quietly(curl.arg(to).arg(address).creation_flags(CREATE_NO_WINDOW))
+}
+
+fn system() -> PathBuf {
+    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32")
 }
 
 fn sha256(data: &[u8]) -> String {

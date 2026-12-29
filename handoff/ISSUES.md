@@ -62,3 +62,17 @@ Format: `### I-NNN · date · open|fixed · title`, then symptom / cause / tried
 - remove_file on X: (TempFile, diskpart script) and rename on NTFS are fine there
 - tags: winpe, rescue, rust
 - fix (2026-12-29): src/hive.rs reads the values straight from the registry file, without a copy, a folder or reg load; the same steps in the VM then work. Do not use remove_dir_all in code that runs in WinPE
+
+### I-011 · 2026-12-29 · fixed · The recovery disk made from WinRE stopped with 0xc000000f when Secure Boot was on
+- symptom: 'Windows failed to start ... Status: 0xc000000f ... An unexpected error has occurred', without the name of a file; the same disc starts with Secure Boot off
+- cause: the boot manager of a new Windows reads its signing policies from EFI\Microsoft\Boot, and they were not on the disk
+- tried: a boot.wim above 1 GiB was suspected first, wrongly (a smaller one failed as well); the BCD is the same as that of the ADK; without UDF the boot manager finds no BCD at all
+- tags: winre, secure boot, iso, usb
+- fix (2026-12-29): media.rs copies boot.stl, *.p7b and CIPolicies\Active\*.cip of C:\Windows\Boot\EFI to EFI\Microsoft\Boot; the ISO made by the program then started in VMware with Secure Boot
+
+### I-012 · 2026-12-29 · fixed · bcdboot failed with 'Failure when attempting to copy boot files' (exit code 193) after restoring an older Windows
+- symptom: the files are restored, but the disk does not start; on this PC and in WinRE 26100
+- cause: a bcdboot since 2024 takes the boot files signed in 2023 (Windows\Boot\EFI_EX) if the computer is ready for them; a Windows without that folder makes it fail
+- tried: N-001 blamed the Claude app; it is the same in a scheduled task outside of it
+- tags: restore, bcdboot, secure boot
+- fix (2026-12-29): restore.rs tries again with /offline, which takes the files that the restored Windows has; the first error is shown if that fails too. e2e.ps1 24/24, and a whole disk restored in WinRE

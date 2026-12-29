@@ -116,10 +116,11 @@ function daysAgo(date) {
 }
 const ago = (days) => (days <= 0 ? t`امروز` : days === 1 ? t`دیروز` : t`${number.format(days)} روز پیش`);
 
-/** What to do about the errors a user can solve; the program's own text is always shown below it. */
+/** What to do about the errors a user can solve, and a button that does it; the program's own text is always shown below. */
 const ERRORS = [
   [/run this command as administrator/, t`برنامه باید با دسترسی Administrator باز شود.`],
-  [/Windows PE add-on/, t`اول «Windows PE add-on for the Windows ADK» را از سایت مایکروسافت نصب کنید.`],
+  [/Windows PE add-on/, t`محیط بازیابی این ویندوز خاموش است یا پیدا نشد. به جای آن افزونه رایگان Windows PE مایکروسافت لازم است؛ حجم آن زیاد است.`,
+    [t`دریافت از مایکروسافت`, () => start({ kind: "addon" })]],
   [/already exists; choose another folder/, t`فایلی با همین نام در آن پوشه هست. پوشه دیگری انتخاب کنید؛ چیزی رونویسی نشد.`],
   [/chosen from two folders/, t`دو مورد هم‌نام از دو پوشه انتخاب شده است. هر کدام را جدا به پوشه خودش برگردانید.`],
   [/drive \w: was not found/, t`دیسک پشتیبان یا درایو پوشه‌ها وصل نیست.`],
@@ -169,7 +170,7 @@ function note(title, raw = "", action = null) {
 
 function failed(title, error) {
   const known = ERRORS.find(([pattern]) => pattern.test(error));
-  note(known ? `${title} ${known[1]}` : title, String(error));
+  note(known ? `${title} ${known[1]}` : title, String(error), known?.[2]);
 }
 
 /* ---------- small DOM helpers ---------- */
@@ -575,6 +576,7 @@ const JOBS = {
   schedule: [t`در حال ذخیره زمان‌بندی`, t`زمان‌بندی ذخیره شد.`, t`زمان‌بندی ذخیره نشد.`],
   unschedule: [t`در حال خاموش کردن زمان‌بندی`, t`زمان‌بندی خاموش شد.`, t`زمان‌بندی خاموش نشد.`],
   usb: [t`در حال ساخت فلش نجات`, t`فلش نجات آماده است. یک بار رایانه را با آن روشن کنید تا مطمئن شوید.`, t`فلش نجات ساخته نشد.`],
+  addon: [t`در حال دریافت افزونه Windows PE`, t`افزونه نصب شد. حالا فلش یا فایل ISO را بسازید.`, t`افزونه نصب نشد.`],
   tools: [t`در حال دریافت ابزار ابری`, t`ابزار ابری آماده است.`, t`ابزار ابری دریافت نشد.`],
   connect: [t`در حال وصل شدن به فضای ابری`, t`فضای ابری وصل شد. در تنظیمات هر پشتیبان، ارسال به ابر را روشن کنید.`, t`فضای ابری وصل نشد.`],
   disconnect: [t`در حال قطع کردن فضای ابری`, t`فضای ابری قطع شد. نسخه‌های آن سر جایشان هستند.`, t`فضای ابری قطع نشد.`],
@@ -607,6 +609,7 @@ const PHASES = [
   [/^Adding BitLocker/, t`افزودن BitLocker`],
   [/^Copying the boot image/, t`کپی سیستم نجات`],
   [/^Writing the ISO/, t`نوشتن فایل ISO`],
+  [/^Installing the WinPE/, t`در پنجره مایکروسافت که باز شد، نصب را تا پایان ادامه دهید`],
   ...Object.entries(STORAGES).map(([kind, { name }]) => [new RegExp(`^Sending to ${kind}`), t`ارسال به ${name}`, JOBS.send[0]]),
   [/^Removing old copies/, t`پاک کردن نسخه‌های قدیمی از ابر`, JOBS.send[0]],
   [/^Downloading from the cloud/, t`دریافت از ابر`],

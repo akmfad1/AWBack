@@ -29,7 +29,7 @@ drawn by `canvas`; `AWBack rescue`), `media` (USB, ISO), `disk` (Win32), `hive` 
 - Folders, exclusions, retention, schedule: `test\e2e-folders.ps1 -Work <folder>`, elevated, about 40 s; works inside the Claude app.
 - End to end: `test\e2e.ps1 -Work <folder>`, in a normal elevated window, on its own VHDs only (see N-001).
   `-Bootable` uses a full WinPE tree and keeps the disks for a VM boot test (about 8 minutes, 11 GB; see N-002).
-- Run: `dist\AWBack.exe --help`; `usb` needs the ADK WinPE add-on (installed on this PC).
+- Run: `dist\AWBack.exe --help`; `usb` and `iso` use WinRE of the running Windows, else the ADK WinPE add-on (also installed on this PC).
 
 ## Key docs
 - `README.md` (Persian user guide: features, backup, recovery USB and ISO, restore, limits) and `README.en.md`, the same in English

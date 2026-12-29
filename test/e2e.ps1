@@ -37,7 +37,7 @@ $vhds = 'src.vhd', 'dst.vhd', 'usb.vhd'
 try {
     $fwBefore = (bcdedit /enum firmware) -join "`n"
     $size = if ($Bootable) { 5000 } else { 1000 }
-    $src = New-Vhd 'src.vhd' $size; $dst = New-Vhd 'dst.vhd' $size; $usb = New-Vhd 'usb.vhd' 1200
+    $src = New-Vhd 'src.vhd' $size; $dst = New-Vhd 'dst.vhd' $size; $usb = New-Vhd 'usb.vhd' 2000
     Write-Log "virtual disks: src=$src dst=$dst usb=$usb"
 
     # Source disk: EFI, small Windows tree (WinPE), and a neighbour partition that must survive.
@@ -52,7 +52,7 @@ try {
     Format-Volume -DriveLetter $k -FileSystem NTFS -NewFileSystemLabel KEEP | Out-Null
     'neighbour' | Out-File "${k}:\keep.txt"
     if ($Bootable) { & $wimlib apply $winpe 1 "${s}:\" | Out-Null }
-    else { & $wimlib extract $winpe 1 /Windows/Boot /Windows/System32/config --dest-dir="${s}:\" --preserve-dir-structure | Out-Null }
+    else { & $wimlib extract $winpe 1 /Windows/Boot /Windows/System32/config /Windows/System32/bootstr.dll /Windows/System32/en-US/bootstr.dll.mui --dest-dir="${s}:\" --preserve-dir-structure | Out-Null }
 
     $d = New-Item -ItemType Directory "${s}:\data"
     $fa = -join [char[]](0x67E, 0x634, 0x62A, 0x6CC, 0x628, 0x627, 0x646)
