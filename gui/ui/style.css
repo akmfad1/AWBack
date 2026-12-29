@@ -203,6 +203,7 @@ option::checkmark { display: none; }
 #versions div { display: flex; align-items: center; justify-content: flex-end; }
 
 /* A running job */
+#job-time { color: var(--text-2); font-size: 13px; }
 .now { display: flex; align-items: flex-end; gap: 26px; min-height: 84px; margin: 6px 0 4px; }
 #percent { font-size: 66px; line-height: 1.25; font-weight: 750; white-space: nowrap; }
 #percent small { font-size: 28px; color: var(--text-3); }

@@ -74,7 +74,7 @@ const planName = (p) => (p.id === p.source ? `${p.id}:` : p.id);
 let drives = { volumes: [], disks: [], system: "C" };
 const states = new Map(); // by the id of a plan: answer of `backups`
 let state = null; // the one of `plan`
-let job = null; // { kind, request, after, title, phase, text, percent, step, since, samples }
+let job = null; // { kind, request, after, title, started, phase, text, percent, step, since, samples }
 let page = "home";
 let clouds = []; // storages that are connected: { kind, place, options }
 let marked = null; // names of the versions to delete, while they are being chosen
@@ -629,7 +629,7 @@ async function start(request, after, kind = request.kind) {
   if (job) return note(t`یک کار دیگر هنوز در حال انجام است.`);
   $("note").hidden = true;
   $("shutdown").checked = false;
-  job = { kind, request, after, title: JOBS[kind][0], text: "", phase: "", percent: null, samples: [] };
+  job = { kind, request, after, title: JOBS[kind][0], started: Date.now(), text: "", phase: "", percent: null, samples: [] };
   render();
   try {
     await invoke("start", { job: request });
@@ -653,7 +653,9 @@ listen("job", ({ payload: line }) => {
   if (progress) {
     const [, done, doneUnit, total, totalUnit, percent] = progress;
     job.percent = Number(percent);
-    job.text = t`${number.format(done)}${doneUnit === totalUnit ? "" : ` ${UNITS[doneUnit]}`} از ${number.format(total)} ${UNITS[totalUnit]}`;
+    // In whole gigabytes, nothing would change for minutes at the start of a large backup.
+    job.text = done === "0" && doneUnit === "GiB" ? t`کمتر از ۱ گیگابایت از ${number.format(total)} ${UNITS[totalUnit]}`
+      : t`${number.format(done)}${doneUnit === totalUnit ? "" : ` ${UNITS[doneUnit]}`} از ${number.format(total)} ${UNITS[totalUnit]}`;
     sample(bytesIn(Number(done), doneUnit));
   } else if (scanned) {
     job.text = t`${number.format(scanned[3])} فایل، ${ownDigits(scanned[1])} ${UNITS[scanned[2]]}`;
@@ -673,13 +675,24 @@ function sample(done) {
 
 function remaining() {
   const seconds = (Date.now() - job.since) / 1000;
-  if (seconds < 20 || job.percent < 2) return "—";
+  if (!(seconds >= 20 && job.percent >= 2)) return job.kind === "connect" ? "—" : t`در حال محاسبه…`; // a sign-in has no end to foresee
   const minutes = Math.ceil((seconds * (100 - job.percent)) / job.percent / 60);
   return minutes < 60 ? t`${number.format(minutes)} دقیقه` : t`${number.format(Math.round(minutes / 6) / 10)} ساعت`;
 }
 
+/** What is being done, since when, for how long, and how much longer; it moves on while the program prints nothing. */
+function renderTime() {
+  if (!job) return;
+  const seconds = Math.floor((Date.now() - job.started) / 1000);
+  const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((n) => String(n).padStart(2, "0"));
+  const time = t`شروع ${clock(job.started)}، زمان گذشته ${ownDigits(parts.join(":"))}، زمان مانده ${remaining()}`;
+  $("job-time").textContent = job.phase ? `${job.phase} · ${time}` : time;
+}
+setInterval(renderTime, 1000);
+
 function renderProgress() {
   if (!job) return;
+  renderTime();
   const known = job.percent != null;
   $("condition").textContent = $("app-busy").textContent = known ? t`${job.title}، ${number.format(job.percent)}٪` : job.title;
   $("job-title").textContent = job.title;
@@ -688,7 +701,6 @@ function renderProgress() {
   $("amount").textContent = job.text || job.phase;
   $("progress").classList.toggle("waiting", !known);
   $("progress").style.setProperty("--p", (job.percent ?? 0) / 100);
-  if (known) $("left").textContent = remaining();
 
   const sending = (kinds) => kinds.map((kind) => t`ارسال به ${STORAGES[kind].name}`);
   const steps = job.kind === "backup" ? [...PHASES.slice(0, job.request.plan.verify ? 3 : 2).map(([, name]) => name), ...sending(job.request.plan.cloud)]
