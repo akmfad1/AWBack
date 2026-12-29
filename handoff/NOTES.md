@@ -167,3 +167,21 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - drive E (WD30PURX in a USB case, 174c:55aa, UAS) runs at high speed (USB 2) though the device can do USB 3 (IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX_V2). Read without cache: 43 MB/s in pieces of 8 MB, 35 MB/s in pieces of 32 KB
 - so reading the file ahead for the check would gain at most a fifth here: not built. Another port or cable for E gains more
 - tags: performance, usb, defender, vss
+
+### N-027 · 2026-12-29 · The recovery disk in VMware again: what went wrong in the test itself, and a kernel dump of WinPE
+- the program goes into boot.wim with 'wimlib-imagex update' reading its commands from stdin: Git Bash does not convert /c/... paths there, so use C:/...; do not hide its errors, or the old program is tested again. Paths inside the image as arguments need MSYS_NO_PATHCONV=1
+- a made-up offline Windows: xcopy X:\Windows to a partition with letter W, 'reg add' another ComputerName, 'reg save HKLM\SYSTEM' into its config folder, then give the partition another letter
+- after a restore to a whole disk the VM starts from that disk (bcdboot made its boot entry); take the disk out of the .vmx to start from the ISO again
+- cause of a blue screen: vmrun suspend, vmss2core -W8 file.vmss file.vmem, then kd -z memory.dmp with the symbols of msdl.microsoft.com; 'dps <rsp>' shows the calls of the program
+- 4 GB for the VM did not start when the PC was short of memory (MemSched); 2 GB are enough
+- tags: test, vm, winpe
+
+### N-028 · 2026-12-29 · A backup stopped while it is added to an existing file does no harm; it only leaves its space until the next optimize
+- tried with wimlib-imagex 1.14.5: append killed after 20 MB, then verify: the earlier version is right, with a warning about WIM_HDR_FLAG_WRITE_IN_PROGRESS; the next append works and clears the flag
+- the 20 MB stay in the file until 'optimize'. A first backup that is stopped leaves only NAME.wim.partial, which the window of the recovery disk removes
+- tags: wimlib, cancel, rescue
+
+### N-029 · 2026-12-29 · Drawing the rescue window for every line of progress slowed the backup in the VM; pictures of the window for the READMEs
+- during Running only the timer draws, once a second when a percentage is known. Same backup, one after the other: window 79 s, console 103 s; times in the VM differ widely with the load of the PC, so compare only runs next to each other
+- pictures: made-up PC-C.wim in a folder given a letter with subst (from PowerShell; Git Bash turns 'subst P: /d' into D:/), started with CreateNoWindow; with -WindowStyle Hidden the pictures are black
+- tags: rescue, performance, test

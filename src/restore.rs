@@ -1,5 +1,6 @@
 use crate::backup::FOLDERS;
 use crate::disk::{self, Disk, Volume, diskpart, gb};
+use crate::hive::{Hive, utf16};
 use crate::{ask, confirm_erase, drive_of, parse_letter, system_letter, tool, wim};
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
@@ -291,10 +292,7 @@ fn prepare_disk(d: &Disk) -> Result<Prepared> {
 /// Windows finds C: by partition id. On a new partition the old id is gone, and Windows could start
 /// with another letter, so the new id is written into the restored registry.
 fn keep_letter_c(letter: char) -> Result<()> {
-    let (number, part) = disk::find_volume(letter)?.place.context("the restored partition was not found")?;
-    let d = disk::find_disk(number)?;
-    let part = d.parts.iter().find(|p| p.number == part).context("the restored partition was not found")?;
-    let data: String = b"DMIO:ID:".iter().chain(&part.id).map(|b| format!("{b:02X}")).collect();
+    let data: String = mounted_id(letter)?.iter().map(|b| format!("{b:02X}")).collect();
 
     let hive = r"HKLM\AWBack-restore";
     tool("reg", &["load", hive, &format!(r"{letter}:\{SYSTEM_HIVE}")])?;
@@ -302,6 +300,46 @@ fn keep_letter_c(letter: char) -> Result<()> {
     let result = tool("reg", &["add", &key, "/v", r"\DosDevices\C:", "/t", "REG_BINARY", "/d", &data, "/f"]);
     tool("reg", &["unload", hive])?;
     result
+}
+
+/// What Windows writes in MountedDevices for the letter of this partition.
+fn mounted_id(letter: char) -> Result<Vec<u8>> {
+    let (number, part) = disk::find_volume(letter)?.place.with_context(|| format!("{letter}: is not a disk partition"))?;
+    let d = disk::find_disk(number)?;
+    let part = d.parts.iter().find(|p| p.number == part).context("the partition was not found")?;
+    Ok([b"DMIO:ID:", &part.id[..]].concat())
+}
+
+/// Name of the computer and letter of a drive as its Windows knows them. WinPE has a name of its own and may use
+/// other letters, but its backups belong in the same file as those made in Windows.
+pub fn names_in_windows(letter: char) -> (String, char) {
+    if !in_winpe() {
+        return (std::env::var("COMPUTERNAME").unwrap_or_default(), letter);
+    }
+    let id = mounted_id(letter).unwrap_or_default();
+    let mut drives: Vec<_> = disk::volumes().iter().map(|v| v.letter).filter(|&l| system_letter().ok() != Some(l)).collect();
+    // The Windows on the drive itself comes first.
+    drives.sort_by_key(|&l| l != letter);
+    let mut computer = None;
+    for windows in drives {
+        match read_names(windows, &id) {
+            Ok((name, Some(own))) => return (name, own),
+            Ok((name, None)) => drop(computer.get_or_insert(name)),
+            Err(_) => {}
+        }
+    }
+    (computer.unwrap_or("PC".into()), letter)
+}
+
+fn read_names(windows: char, id: &[u8]) -> Result<(String, Option<char>)> {
+    let hive = Hive::open(Path::new(&format!(r"{windows}:\{SYSTEM_HIVE}")))?;
+    let names = || {
+        let set = hive.value("Select", "Current")?.first()?;
+        let name = hive.value(&format!(r"ControlSet{set:03}\Control\ComputerName\ComputerName"), "ComputerName")?;
+        let own = ('A'..='Z').find(|l| hive.value("MountedDevices", &format!(r"\DosDevices\{l}:")) == Some(id));
+        Some((utf16(name), own))
+    };
+    names().context("the registry has no name of the computer")
 }
 
 fn make_bootable(letter: char, esp: char) -> Result<()> {

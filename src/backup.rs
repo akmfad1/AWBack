@@ -1,4 +1,4 @@
-use crate::{BackupArgs, Compression, Event, When, cloud, confirm_erase, disk, drive_of, quietly, tool, vss, wim};
+use crate::{BackupArgs, Compression, Event, When, cloud, confirm_erase, disk, drive_of, quietly, restore, tool, vss, wim};
 use anyhow::{Context, Error, Result, bail};
 use clap::ValueEnum;
 use std::ffi::OsString;
@@ -230,7 +230,11 @@ pub fn runs(id: &str) -> Vec<(String, String)> {
 
 /// The image file that holds the backups of a drive or of folders of this computer.
 pub fn image_path(to: &Path, id: &str) -> Result<PathBuf> {
-    Ok(to.join(format!("{}-{id}.wim", std::env::var("COMPUTERNAME")?)))
+    Ok(to.join(image_name(&std::env::var("COMPUTERNAME")?, id)))
+}
+
+pub fn image_name(computer: &str, id: &str) -> String {
+    format!("{computer}-{id}.wim")
 }
 
 /// A file for a program that reads its input from one; removed afterwards.
@@ -264,9 +268,11 @@ fn create(args: &BackupArgs) -> Result<String> {
     } else {
         args.folder.iter().map(|folder| Ok(full_path(folder)?.into())).collect::<Result<_>>()?
     };
-    let snapshot = vss::Snapshot::new(&sources)
-        .inspect_err(|e| println!("WARNING: {e:#}. wimlib makes the snapshot; databases are saved as after a power cut."))
-        .ok();
+    // WinPE cannot make one, and nothing there uses the files.
+    let in_use = !restore::in_winpe();
+    let snapshot = in_use.then(|| vss::Snapshot::new(&sources)).and_then(|snapshot| {
+        snapshot.inspect_err(|e| println!("WARNING: {e:#}. wimlib makes the snapshot; databases are saved as after a power cut.")).ok()
+    });
     let read_from = match &snapshot {
         Some(snapshot) => sources.iter().map(|path| snapshot.path(path)).collect::<Result<Vec<_>>>()?,
         None => sources.clone(),
@@ -277,7 +283,7 @@ fn create(args: &BackupArgs) -> Result<String> {
         let mut line: Vec<OsString> = vec![command.into()];
         if args.folder.is_empty() {
             line.extend([read_from[0].clone().into(), file.into(), name.clone().into()]);
-            line.push(format!("{}: of {computer}", args.source).into());
+            line.push(format!("{}: of {computer}", args.own_letter()).into());
         } else {
             line.extend([list.0.clone().into(), file.into(), name.clone().into()]);
             line.extend([format!("{FOLDERS}{computer}").into(), "--source-list".into()]);
@@ -294,7 +300,9 @@ fn create(args: &BackupArgs) -> Result<String> {
             let ahead = sources.iter().zip(&read_from).filter(|(path, _)| !on_hard_disk(path)).map(|(_, from)| from.clone());
             vss::with_files_opened_ahead(ahead.collect(), || wim::run(&line))?;
         } else {
-            line.push("--snapshot".into());
+            if in_use {
+                line.push("--snapshot".into());
+            }
             wim::run(&line)?;
         }
         drop(snapshot);
@@ -814,6 +822,7 @@ mod tests {
         BackupArgs {
             to: r"E:\A & B\".into(),
             source: 'C',
+            letter: None,
             folder: vec![],
             name: None,
             exclude: vec![],

@@ -5,6 +5,7 @@ pub mod browse;
 mod canvas;
 pub mod cloud;
 pub mod disk;
+mod hive;
 mod media;
 mod rescue;
 mod restore;
@@ -118,6 +119,9 @@ pub struct BackupArgs {
     /// Drive to back up
     #[arg(long, default_value = "C", value_parser = parse_letter, conflicts_with = "folder")]
     source: char,
+    /// Its letter in the Windows of this computer, if it has another one now; the window of the recovery disk finds it out
+    #[arg(long, hide = true, value_parser = parse_letter)]
+    letter: Option<char>,
     /// Back up this folder instead of a whole drive; repeat it for more folders
     #[arg(long, requires = "name")]
     folder: Vec<PathBuf>,
@@ -181,7 +185,11 @@ pub struct BackupArgs {
 impl BackupArgs {
     /// Names the image file and the task.
     fn id(&self) -> String {
-        self.name.clone().unwrap_or(self.source.to_string())
+        self.name.clone().unwrap_or(self.own_letter().to_string())
+    }
+
+    fn own_letter(&self) -> char {
+        self.letter.unwrap_or(self.source)
     }
 }
 

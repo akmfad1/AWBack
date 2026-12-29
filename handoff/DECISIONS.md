@@ -196,3 +196,13 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - vssapi.dll is loaded only for a backup, because the same program has to start in WinPE
 - rejected: another tool than wimlib (restic: a folder with a password instead of one file, restore from WinPE would have to be made anew); an exclusion in Defender (less safe, and not needed)
 - tags: vss, sql, defender, performance
+
+### D-033 · 2026-12-29 · Recovery disk: first page with Restore and Back up; the user goes to the file or folder himself
+- decision: no search for backups any more in the window; drive, folder, *.wim file, version. A backup: drive, drive and folder to save to, confirm. Both lists are the same pages
+- why: the user tried the USB disk on a real computer: it could only restore, and the search took long and was of no use
+- the backup goes into the same file as in Windows: name of the computer and letter of the drive are read from the registry file of the Windows on the disks (names_in_windows; WinPE is MINWINPC and letters differ) and given to 'AWBack backup' as COMPUTERNAME and the hidden --letter. Without a Windows the name is PC
+- the window passes --keep 4294967295: removing old versions stays with the runs in Windows
+- no snapshot in WinPE (it has vssapi.dll but no service, and nothing uses the files); cancel ends a job object, because WinPE has no taskkill
+- 'AWBack restore' in text still searches
+- left out: backups of folders, a new folder, network shares, choosing another file name
+- tags: rescue, winpe, gui

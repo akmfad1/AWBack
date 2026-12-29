@@ -54,3 +54,11 @@ Format: `### I-NNN · date · open|fixed · title`, then symptom / cause / tried
 - also: a backup whose sending failed was called 'not made' and 'made' in one message; cancelling while sending did not say that the new backup stays
 - tags: gui, cloud
 - fix (2026-12-29): the title follows the step (PHASES has a third field), tidying the cloud is shown, onlyAfter() words the failure, own message for a cancelled sending
+
+### I-010 · 2026-12-29 · fixed · WinPE of 2018 stops with APC_INDEX_MISMATCH when a folder on X: is removed with remove_dir_all
+- symptom: blue screen in the VM right after choosing the drive to back up, every time, with one and with two processors
+- cause: the first way of reading the offline registry copied it to a folder in TEMP and removed that with std::fs::remove_dir_all; the kernel dump shows AWBack.exe in SetFileInformationByHandle, NtSetInformationFile came back with an unbalanced APC count. X: is the RAM drive of the boot image
+- tried: reg load of the copy was suspected first, wrongly; the text drawing second, wrongly
+- remove_file on X: (TempFile, diskpart script) and rename on NTFS are fine there
+- tags: winpe, rescue, rust
+- fix (2026-12-29): src/hive.rs reads the values straight from the registry file, without a copy, a folder or reg load; the same steps in the VM then work. Do not use remove_dir_all in code that runs in WinPE

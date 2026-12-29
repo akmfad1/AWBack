@@ -13,7 +13,8 @@ Full backup of a Windows drive, or of some folders, into one WIM file while Wind
 - All versions in one file; repeated data is stored only once, and the file is checked after every backup.
 - Schedules by day, week, month or every few hours, or when a disk is connected, you sign in, or the computer is locked.
 - Browse and search the files of any version, and restore a file or a folder.
-- A rescue USB disk or ISO file that brings the whole Windows back, to one drive or a new disk, with BitLocker support.
+- A rescue USB disk or ISO file that brings the whole Windows back, to one drive or a new disk, and makes a backup when Windows does not start; with
+  BitLocker support.
 - An encrypted second copy in a cloud: S3 storage, your own server over SFTP, or Google Drive; one or several side by side, chosen for each backup.
 - A window in Persian and English, dark and light, and a command line for everything.
 
@@ -210,21 +211,27 @@ Then start the computer from it once, to be sure that it starts and sees the bac
 ## Recovery
 
 Connect the backup disk and the USB disk, and start the computer from the USB disk (UEFI). A window opens by itself, which works with the ↑ and ↓ keys and
-Enter, or with the mouse; Esc goes one step back.
+Enter, or with the mouse; Esc goes one step back. Choose “Restore” or “Back up” on the first page.
 
 ![Recovery window](docs/images/rescue-en.png)
 
-1. **Backup**: versions are found on all disks, the latest at the top. If the backup disk is locked with BitLocker, choose “Unlock drive” and
-   enter its 48-digit recovery key or its password.
+1. **Backup**: open the drive and the folder of the backup file, choose the file (ending with `wim`) and then the version; the latest is at the top.
+   If the drive is locked with BitLocker, choose it and enter its 48-digit recovery key or its password.
 2. **Destination**: the part that will be erased is red on the bar of the disk.
    - **Only one drive**: the other partitions of the same disk (such as D) stay.
    - **The whole disk**: the disk is erased and partitioned again; for a new disk.
 3. **Confirm**: tick “I know that … will be erased” and press “Erase and restore”.
 4. **Restore**: the backup is checked first, and you can cancel until the check ends; after that the destination is erased.
 
-The same in text: choose “Command line” and run `AWBack restore`. If the window does not open, this text version comes up by itself.
+A restore in text: choose “Command line” and run `AWBack restore`. If the window does not open, this text version comes up by itself.
 
 Drive letters in WinPE may differ from those in Windows; look at the name and size, not only at the letter.
+
+### A backup from the USB disk
+
+Choose the drive, then the drive and folder to save to, and press “Start the backup”. The name of the computer and the letter of the drive are read from
+its own Windows; if the folder already has the backup file of that drive (such as `PC-C.wim`), the new version is added to it and the earlier ones stay.
+Backups of folders can be made only in Windows.
 
 ## Limits
 

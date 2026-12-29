@@ -1,17 +1,20 @@
-//! The window of the recovery disk, in Persian or English: choose a backup, choose where it goes, confirm, watch.
-//! Everything works with the arrow keys and Enter alone. The work is done by `AWBack restore`, like in the console.
+//! The window of the recovery disk, in Persian or English: restore a backup or make one. Choose from where and to
+//! where, confirm, watch. Everything works with the arrow keys and Enter alone. The work is done by `AWBack restore`
+//! and `AWBack backup`, like in the console.
 
-use crate::backup::FOLDERS;
+use crate::backup::{FOLDERS, image_name};
 use crate::canvas::{Align, Canvas, Rect, load_fonts, mix};
-use crate::disk::{self, wide};
+use crate::disk::{self, Volume, wide};
 use crate::restore::{self, Refusal, Target};
-use crate::{tool, wim};
+use crate::{drive_of, system_letter, tool, wim};
 use anyhow::{Context, Result, bail};
 use std::ffi::OsStr;
 use std::io::{Read, Write};
+use std::os::windows::fs::MetadataExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -19,6 +22,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SYSTEM;
+use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -40,9 +45,46 @@ const SIDE: f32 = 300.0;
 const GAP: f32 = 10.0;
 const KEY_DIGITS: usize = 48;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Task {
+    Restore,
+    Backup,
+}
+
+/// A drive to back up, or one that holds or gets the backup file.
+#[derive(Clone)]
+struct Drive {
+    letter: char,
+    /// Number of its disk.
+    disk: Option<u32>,
+    title: String,
+    details: String,
+    tag: &'static str,
+    used: u64,
+    free: u64,
+    /// BitLocker has not opened it.
+    locked: bool,
+    refusal: Option<String>,
+}
+
+/// The drive to back up, with the names that its backups made in Windows have.
+struct Source {
+    drive: Drive,
+    computer: String,
+    letter: char,
+}
+
+/// What is in a folder: other folders, and backup files with their sizes.
+#[derive(Default)]
+struct Folder {
+    path: PathBuf,
+    folders: Vec<String>,
+    files: Vec<(String, u64)>,
+    error: Option<String>,
+}
+
 /// One backup of a drive.
 struct Backup {
-    image: PathBuf,
     index: u32,
     time: String,
     /// Such as "C: of PC".
@@ -50,13 +92,13 @@ struct Backup {
     bytes: u64,
 }
 
+/// A backup file.
 #[derive(Default)]
-struct Found {
+struct Image {
+    path: PathBuf,
+    /// The latest one first.
     backups: Vec<Backup>,
-    /// Drives that BitLocker has not opened.
-    locked: Vec<(char, u64)>,
     folder_backups: usize,
-    unreadable: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -84,6 +126,8 @@ struct DiskView {
 enum Stage {
     #[default]
     Check,
+    /// Making a backup.
+    Save,
     Erase,
     Files,
     Boot,
@@ -98,23 +142,32 @@ struct Progress {
     cancelled: bool,
 }
 
-/// A running program, and whether the user stopped it. Under one lock, so that a program that ends at
-/// the moment it is stopped counts as stopped, too.
-type Running = Mutex<(Option<Child>, bool)>;
+/// The job object of a running program and of all that it starts, and whether the user stopped it. Under one lock,
+/// so that a program that ends at the moment it is stopped counts as stopped, too.
+type Running = Mutex<(Option<OwnedHandle>, bool)>;
 
 enum Page {
+    Home,
     Busy(&'static str),
+    /// To back up one of them, or to go to a folder on one.
+    Drives,
+    Folder,
     Backups,
     Unlock { letter: char, key: String, error: bool },
     Targets,
     Confirm { agreed: bool },
+    /// Before a backup.
+    Ready,
     Running(Progress),
     Done,
     Failed { erased: bool, error: String },
 }
 
 enum Event {
-    Found(Found),
+    Drives(Vec<Drive>),
+    Source(Source),
+    Folder(Folder),
+    Backups(PathBuf, Result<Image>),
     Targets(Result<Vec<DiskView>>),
     Locked(char),
     Line(String),
@@ -123,8 +176,13 @@ enum Event {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Task(Task),
+    Drive(usize),
+    Unlock(char),
+    Folder(usize),
+    File(usize),
+    SaveHere,
     Backup(usize),
-    Drive(char),
     UseKey,
     UsePassword,
     Target(usize, usize),
@@ -132,7 +190,7 @@ enum Action {
     Start,
     Cancel,
     Back,
-    Search,
+    Refresh,
     Console,
     Reboot,
     Shutdown,
@@ -142,6 +200,8 @@ enum Action {
 #[derive(Clone, Copy, PartialEq)]
 enum Look {
     Row,
+    /// Like a row, but only to read.
+    Fact,
     Button,
     /// The one button that the page is about.
     Main,
@@ -179,12 +239,17 @@ struct App {
     winpe: bool,
     events: (Sender<Event>, Receiver<Event>),
     page: Page,
-    found: Found,
+    task: Task,
+    drives: Vec<Drive>,
+    source: Option<Source>,
+    folder: Folder,
+    image: Image,
+    /// The chosen one in `image`.
     backup: usize,
     disks: Vec<DiskView>,
     target: (usize, usize),
-    /// The check of the image file, which may be stopped.
-    check: Arc<Running>,
+    /// What may be stopped: a backup, or the check of the image file before a restore.
+    running: Arc<Running>,
     focus: usize,
     /// How far the page is scrolled, and whether the next drawing has to bring the focus into view.
     scroll: f32,
@@ -194,6 +259,8 @@ struct App {
     /// Of the window, in units of the design.
     width: f32,
     started: Instant,
+    /// When the window was drawn last.
+    drawn: Instant,
 }
 
 /* ---------- text ---------- */
@@ -326,31 +393,103 @@ fn percent(line: &str) -> Option<(u32, String)> {
 
 /* ---------- work in the background ---------- */
 
-fn search() -> Found {
-    let mut found = Found::default();
-    for v in disk::volumes() {
-        if disk::is_locked(v.letter) {
-            // The size of a locked drive is not known to Windows, only that of its partition.
-            let part = v.place.and_then(|(d, p)| disk::find_disk(d).ok()?.parts.into_iter().find(|x| x.number == p));
-            found.locked.push((v.letter, part.map_or(0, |p| p.size)));
+/// The drives to choose from: for a backup first the `source`, then where to save it.
+fn drives(task: Task, source: Option<char>) -> Vec<Drive> {
+    let disks = disk::disks();
+    let winpe = restore::in_winpe();
+    let drive = |v: Volume| {
+        let locked = disk::is_locked(v.letter);
+        // Drives without a disk in them, the RAM drive of WinPE and the recovery disk.
+        if v.fs.is_empty() && !locked || winpe && system_letter().ok() == Some(v.letter) || is_recovery_disk(&v) {
+            return None;
         }
-    }
-    for image in restore::find_images() {
-        let Ok(images) = wim::images(&image) else {
-            found.unreadable.push(image);
-            continue;
+        let on = v.place.and_then(|(number, part)| {
+            let d = disks.iter().find(|d| d.number == number)?;
+            Some((d, d.parts.iter().find(|p| p.number == part)?.size))
+        });
+        let refusal = match (task, source) {
+            (Task::Restore, _) => None,
+            (_, None) if v.fs != "NTFS" || on.is_none() => Some(t("فقط از درایو NTFS این رایانه پشتیبان گرفته می‌شود", "only NTFS drives of this computer can be backed up")),
+            (_, Some(source)) if source == v.letter => Some(t("پشتیبانِ همین درایو گرفته می‌شود", "this is the drive to back up")),
+            (_, Some(_)) if v.fs == "FAT32" => Some(t("FAT32 است و فایل بزرگ‌تر از ۴ گیگابایت را نگه نمی‌دارد", "FAT32 cannot hold files over 4 GB")),
+            (_, Some(_)) if matches!(&*v.fs, "CDFS" | "UDF") => Some(t("فقط خواندنی است", "read-only")),
+            _ => None,
         };
-        for i in images {
-            if i.description.starts_with(FOLDERS) {
-                found.folder_backups += 1;
-            } else {
-                let (index, time, description, bytes) = (i.index, i.name, i.description, i.bytes);
-                found.backups.push(Backup { image: image.clone(), index, time, description, bytes });
-            }
+        let model = on.map_or(String::new(), |(d, _)| say!("، روی {}", ", on {}", ltr(&d.model)));
+        Some(Drive {
+            letter: v.letter,
+            disk: v.place.map(|p| p.0),
+            title: drive_title(&v),
+            details: drive_details(&v, on.map_or(v.size, |o| o.1)) + &model,
+            tag: drive_tag(v.letter, locked),
+            used: v.size - v.free.min(v.size),
+            free: v.free,
+            locked,
+            refusal: refusal.filter(|_| !locked).map(Into::into),
+        })
+    };
+    disk::volumes().into_iter().filter_map(drive).collect()
+}
+
+/// See `make_usb`.
+fn is_recovery_disk(v: &Volume) -> bool {
+    v.label == "AWBACK" && v.fs == "FAT32"
+}
+
+fn drive_title(v: &Volume) -> String {
+    let letter = ltr(&format!("{}:", v.letter));
+    if v.label.is_empty() {
+        say!("درایو {letter}", "Drive {letter}")
+    } else {
+        say!("درایو {letter} با نام {}", "Drive {letter}, named {}", ltr(&v.label))
+    }
+}
+
+/// Windows does not know the size of a locked drive, only that of its partition.
+fn drive_details(v: &Volume, partition: u64) -> String {
+    let all = size(partition);
+    if v.fs.is_empty() { all } else { say!("{all}، {} خالی", "{all}, {} free", size(v.free)) }
+}
+
+fn drive_tag(letter: char, locked: bool) -> &'static str {
+    if locked {
+        t("قفل BitLocker", "BitLocker lock")
+    } else if Path::new(&format!(r"{letter}:\Windows\System32")).exists() {
+        windows_is_here()
+    } else {
+        ""
+    }
+}
+
+fn read_folder(path: PathBuf) -> Folder {
+    let mut folder = Folder { path, ..Default::default() };
+    let entries = match std::fs::read_dir(&folder.path) {
+        Ok(entries) => entries,
+        Err(e) => {
+            folder.error = Some(e.to_string());
+            return folder;
+        }
+    };
+    for entry in entries.flatten() {
+        let Ok(data) = entry.metadata() else { continue };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if data.file_attributes() & FILE_ATTRIBUTE_SYSTEM != 0 {
+            // Such as $RECYCLE.BIN.
+        } else if data.is_dir() {
+            folder.folders.push(name);
+        } else if Path::new(&name).extension().is_some_and(|e| e.eq_ignore_ascii_case("wim")) {
+            folder.files.push((name, data.len()));
         }
     }
-    found.backups.sort_by(|a, b| b.time.cmp(&a.time));
-    found
+    folder.folders.sort_by_key(|name| name.to_lowercase());
+    folder.files.sort_by_key(|(name, _)| name.to_lowercase());
+    folder
+}
+
+fn read_backups(path: PathBuf) -> Result<Image> {
+    let (of_folders, of_drives): (Vec<_>, Vec<_>) = wim::images(&path)?.into_iter().partition(|i| i.description.starts_with(FOLDERS));
+    let backup = |i: wim::Image| Backup { index: i.index, time: i.name, description: i.description, bytes: i.bytes };
+    Ok(Image { path, backups: of_drives.into_iter().rev().map(backup).collect(), folder_backups: of_folders.len() })
 }
 
 fn windows_is_here() -> &'static str {
@@ -366,32 +505,18 @@ fn targets(image: &Path, index: u32, bytes: u64) -> Result<Vec<DiskView>> {
     let mut views = vec![];
     for d in disk::disks() {
         let on_disk: Vec<_> = volumes.iter().filter(|v| v.place.is_some_and(|p| p.0 == d.number)).collect();
-        // The recovery disk itself, see `make_usb`.
-        if d.is_usb_or_vhd() && on_disk.iter().any(|v| v.label == "AWBACK" && v.fs == "FAT32") {
+        if d.is_usb_or_vhd() && on_disk.iter().any(|v| is_recovery_disk(v)) {
             continue;
         }
         let mut choices: Vec<_> = on_disk
             .iter()
             .map(|v| {
-                let letter = ltr(&format!("{}:", v.letter));
-                let locked = disk::is_locked(v.letter);
                 let part = d.parts.iter().find(|p| Some((d.number, p.number)) == v.place);
-                let all = size(part.map_or(v.size, |p| p.size));
                 Choice {
                     place: Place::Partition(v.letter),
-                    title: if v.label.is_empty() {
-                        say!("فقط درایو {letter}", "Only drive {letter}")
-                    } else {
-                        say!("فقط درایو {letter} با نام {}", "Only drive {letter}, named {}", ltr(&v.label))
-                    },
-                    details: if v.fs.is_empty() { all } else { say!("{all}، {} خالی", "{all}, {} free", size(v.free)) },
-                    tag: if locked {
-                        t("قفل BitLocker", "BitLocker lock")
-                    } else if Path::new(&format!(r"{}:\Windows\System32", v.letter)).exists() {
-                        windows_is_here()
-                    } else {
-                        ""
-                    },
+                    title: say!("فقط {}", "Only {}", drive_title(v).replacen("Drive", "drive", 1)),
+                    details: drive_details(v, part.map_or(v.size, |p| p.size)),
+                    tag: drive_tag(v.letter, disk::is_locked(v.letter)),
                     refusal: check(restore::partition_target(v.letter)),
                 }
             })
@@ -419,8 +544,14 @@ fn follow(mut command: Command, input: &str, running: &Running, line: impl Fn(St
     let mut process = command.stdin(Stdio::piped()).stdout(writer.try_clone()?).stderr(writer).spawn()?;
     // The pipe ends only when nobody can write to it any more, this function included.
     drop(command);
+    // WinPE has no taskkill, which would end what the program has started as well.
+    let job = unsafe {
+        let job = CreateJobObjectW(null(), null());
+        AssignProcessToJobObject(job, process.as_raw_handle());
+        OwnedHandle::from_raw_handle(job)
+    };
+    *running.lock().unwrap() = (Some(job), false);
     process.stdin.take().context("no stdin")?.write_all(input.as_bytes())?;
-    *running.lock().unwrap() = (Some(process), false);
 
     let (mut buffer, mut text, mut kept) = ([0; 4096], vec![], Vec::<String>::new());
     while let Ok(n @ 1..) = output.read(&mut buffer) {
@@ -439,8 +570,8 @@ fn follow(mut command: Command, input: &str, running: &Running, line: impl Fn(St
             }
         }
     }
-    let (process, stopped) = std::mem::take(&mut *running.lock().unwrap());
-    let status = process.context("the program is gone")?.wait()?;
+    let (_, stopped) = std::mem::take(&mut *running.lock().unwrap());
+    let status = process.wait()?;
     if stopped || !status.success() {
         bail!("{}", kept[kept.len().saturating_sub(8)..].join("\r\n"));
     }
@@ -465,9 +596,20 @@ impl App {
         (self.focus, self.scroll, self.reveal) = (0, 0.0, true);
     }
 
-    fn search(&mut self) {
-        self.go(Page::Busy(t("در حال جست‌وجوی پشتیبان‌ها…", "Looking for backups…")));
-        self.work(|send| send(Event::Found(search())));
+    fn list_drives(&mut self) {
+        self.go(Page::Busy(t("در حال خواندن درایوها…", "Reading the drives…")));
+        let (task, source) = (self.task, self.source.as_ref().map(|s| s.drive.letter));
+        self.work(move |send| send(Event::Drives(drives(task, source))));
+    }
+
+    fn open(&mut self, folder: PathBuf) {
+        self.go(Page::Busy(t("در حال خواندن پوشه…", "Reading the folder…")));
+        self.work(|send| send(Event::Folder(read_folder(folder))));
+    }
+
+    /// The file that the backup goes to, the same as in Windows.
+    fn backup_file(&self) -> Option<PathBuf> {
+        self.source.as_ref().map(|s| self.folder.path.join(image_name(&s.computer, &s.letter.to_string())))
     }
 
     fn choice(&self) -> &Choice {
@@ -477,31 +619,56 @@ impl App {
     fn receive(&mut self) {
         while let Ok(event) = self.events.1.try_recv() {
             match event {
-                Event::Found(found) => {
-                    self.found = found;
+                Event::Drives(drives) => {
+                    self.drives = drives;
+                    self.go(Page::Drives);
+                    if self.task == Task::Backup && self.source.is_none() {
+                        self.focus_on_windows();
+                    }
+                }
+                Event::Source(source) => {
+                    self.source = Some(source);
+                    self.list_drives();
+                }
+                Event::Folder(folder) => {
+                    self.folder = folder;
+                    self.go(Page::Folder);
+                }
+                Event::Backups(_, Ok(image)) => {
+                    self.image = image;
+                    self.folder.error = None;
                     self.go(Page::Backups);
+                }
+                Event::Backups(path, Err(_)) => {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    self.folder.error = Some(name);
+                    self.go(Page::Folder);
                 }
                 Event::Locked(letter) => self.go(Page::Unlock { letter, key: String::new(), error: true }),
                 Event::Targets(Ok(disks)) => {
                     self.disks = disks;
                     self.go(Page::Targets);
-                    // The present Windows is what people want to replace nearly always.
-                    let windows = |item: &Item| item.enabled && item.tag == windows_is_here();
-                    self.focus = self.items().iter().filter(|i| i.enabled).position(windows).unwrap_or(0);
+                    self.focus_on_windows();
                 }
                 Event::Targets(Err(e)) => self.go(Page::Failed { erased: false, error: format!("{e:#}") }),
                 Event::Line(line) => self.progress(&line),
                 Event::End(result) => {
                     let Page::Running(Progress { stage, cancelled, .. }) = self.page else { continue };
-                    let erased = stage != Stage::Check;
+                    let erased = !matches!(stage, Stage::Check | Stage::Save);
                     match result {
                         Ok(()) => self.go(Page::Done),
+                        Err(_) if cancelled && self.task == Task::Backup => self.go(Page::Ready),
                         Err(_) if cancelled => self.go(Page::Confirm { agreed: false }),
                         Err(e) => self.go(Page::Failed { erased, error: format!("{e:#}") }),
                     }
                 }
             }
         }
+    }
+
+    /// The present Windows is what people want to back up or to replace nearly always.
+    fn focus_on_windows(&mut self) {
+        self.focus = self.items().iter().filter(|i| i.enabled).position(|i| i.tag == windows_is_here()).unwrap_or(0);
     }
 
     fn progress(&mut self, line: &str) {
@@ -512,6 +679,8 @@ impl App {
             Stage::Files
         } else if line.starts_with("Done applying") {
             Stage::Boot
+        } else if line.starts_with("Verifying") {
+            Stage::Check
         } else {
             p.stage
         };
@@ -520,7 +689,7 @@ impl App {
         }
         if let Some((percent, details)) = percent(line) {
             // The files come in three rounds, and only the data takes long.
-            let data = line.starts_with("Extracting") || line.starts_with("Verifying");
+            let data = ["Extracting", "Verifying", "Archiving"].iter().any(|s| line.starts_with(s));
             if !data {
                 (p.percent, p.since) = (None, None);
             } else {
@@ -528,12 +697,35 @@ impl App {
                 p.since.get_or_insert_with(Instant::now);
             }
             p.details = details;
+        } else if let Some(files) = line.split_once(" scanned (").and_then(|(_, rest)| rest.split(' ').next()) {
+            p.details = own_digits(&say!("{files} فایل پیدا شد", "{files} files found"));
         }
     }
 
-    fn start(&mut self) {
-        let Backup { image, index, .. } = &self.found.backups[self.backup];
-        let (image, index, check) = (image.clone(), index.to_string(), self.check.clone());
+    fn start_backup(&mut self) {
+        let (Some(source), Some(file)) = (&self.source, self.backup_file()) else { return };
+        let (computer, running, to) = (source.computer.clone(), self.running.clone(), self.folder.path.clone());
+        let (drive, letter) = (source.drive.letter.to_string(), source.letter.to_string());
+        self.go(Page::Running(Progress { stage: Stage::Save, ..Default::default() }));
+        self.work(move |send| {
+            let result = std::env::current_exe().map_err(Into::into).and_then(|exe| {
+                let mut command = Command::new(exe);
+                command.env("COMPUTERNAME", computer).arg("backup").arg("--to").arg(to);
+                // Removing old backups is left to the runs in Windows, which know how many to keep.
+                command.args(["--source", &drive, "--letter", &letter, "--keep", &u32::MAX.to_string()]);
+                follow(command, "", &running, |line| send(Event::Line(line)))
+            });
+            if result.is_err() {
+                // What is left of a first backup that did not finish.
+                let _ = std::fs::remove_file(file.with_extension("wim.partial"));
+            }
+            send(Event::End(result));
+        });
+    }
+
+    fn start_restore(&mut self) {
+        let (image, index) = (self.image.path.clone(), self.image.backups[self.backup].index.to_string());
+        let running = self.running.clone();
         let (option, value, words) = match self.choice().place {
             Place::Partition(letter) => ("--partition", letter.to_string(), format!("ERASE {letter}\n")),
             Place::Disk(number) => ("--disk", number.to_string(), format!("ERASE DISK {number}\n")),
@@ -543,7 +735,7 @@ impl App {
             let line = |line| send(Event::Line(line));
             let result = (|| {
                 // As a step of its own, because it is one program that can be stopped safely.
-                follow(wim::command(&[OsStr::new("verify"), image.as_os_str()])?, "", &check, line)?;
+                follow(wim::command(&[OsStr::new("verify"), image.as_os_str()])?, "", &running, line)?;
                 let mut command = Command::new(std::env::current_exe()?);
                 command.arg("restore").arg("--image").arg(&image);
                 command.args(["--index", &index, option, &value, "--no-verify"]);
@@ -556,6 +748,7 @@ impl App {
 
     fn unlock(&mut self, letter: char, key: Option<String>) {
         self.go(Page::Busy(t("در حال باز کردن قفل…", "Unlocking…")));
+        let (task, source) = (self.task, self.source.as_ref().map(|s| s.drive.letter));
         self.work(move |send| {
             let drive = format!("{letter}:");
             let _ = match key {
@@ -571,20 +764,42 @@ impl App {
                     .map(drop)
                     .map_err(Into::into),
             };
-            send(if disk::is_locked(letter) { Event::Locked(letter) } else { Event::Found(search()) });
+            send(if disk::is_locked(letter) { Event::Locked(letter) } else { Event::Drives(drives(task, source)) });
         });
     }
 
     fn act(&mut self, action: Action) {
         match action {
+            Action::Task(task) => {
+                (self.task, self.source) = (task, None);
+                self.list_drives();
+            }
+            Action::Drive(i) => {
+                let drive = self.drives[i].clone();
+                if self.task == Task::Restore || self.source.is_some() {
+                    return self.open(format!(r"{}:\", drive.letter).into());
+                }
+                self.go(Page::Busy(t("در حال خواندن نام رایانه…", "Reading the name of the computer…")));
+                self.work(move |send| {
+                    let (computer, letter) = restore::names_in_windows(drive.letter);
+                    send(Event::Source(Source { drive, computer, letter }));
+                });
+            }
+            Action::Unlock(letter) => self.go(Page::Unlock { letter, key: String::new(), error: false }),
+            Action::Folder(i) => self.open(self.folder.path.join(&self.folder.folders[i])),
+            Action::File(i) => {
+                let path = self.folder.path.join(&self.folder.files[i].0);
+                self.go(Page::Busy(t("در حال خواندن فایل پشتیبان…", "Reading the backup file…")));
+                self.work(move |send| send(Event::Backups(path.clone(), read_backups(path))));
+            }
+            Action::SaveHere => self.go(Page::Ready),
             Action::Backup(i) => {
                 self.backup = i;
-                let Backup { image, index, bytes, .. } = &self.found.backups[i];
-                let (image, index, bytes) = (image.clone(), *index, *bytes);
+                let Backup { index, bytes, .. } = self.image.backups[i];
+                let image = self.image.path.clone();
                 self.go(Page::Busy(t("در حال خواندن پشتیبان و دیسک‌ها…", "Reading the backup and the disks…")));
                 self.work(move |send| send(Event::Targets(targets(&image, index, bytes))));
             }
-            Action::Drive(letter) => self.go(Page::Unlock { letter, key: String::new(), error: false }),
             Action::UseKey | Action::UsePassword => {
                 if let Page::Unlock { letter, key, .. } = &self.page {
                     let (letter, key) = (*letter, (action == Action::UseKey).then(|| key.clone()));
@@ -600,21 +815,30 @@ impl App {
                     *agreed = !*agreed;
                 }
             }
-            Action::Start => self.start(),
+            Action::Start if self.task == Task::Backup => self.start_backup(),
+            Action::Start => self.start_restore(),
             Action::Cancel => {
-                // Only the check can be stopped: from the erasing on, the disk would be left half done.
-                if let (Page::Running(p), (Some(process), stopped)) = (&mut self.page, &mut *self.check.lock().unwrap()) {
-                    let _ = process.kill();
+                // Before a restore only the check can be stopped: from the erasing on, the disk would be left half done.
+                if let (Page::Running(p), (Some(job), stopped)) = (&mut self.page, &mut *self.running.lock().unwrap()) {
+                    unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
                     (*stopped, p.cancelled) = (true, true);
                 }
             }
             Action::Back => match self.page {
-                Page::Unlock { .. } | Page::Targets => self.go(Page::Backups),
+                // From where to save a backup to what to back up.
+                Page::Drives if self.source.take().is_some() => self.list_drives(),
+                Page::Drives | Page::Done | Page::Failed { .. } => self.go(Page::Home),
+                Page::Folder => match self.folder.path.parent() {
+                    Some(parent) => self.open(parent.into()),
+                    None => self.go(Page::Drives),
+                },
+                Page::Unlock { .. } => self.go(Page::Drives),
+                Page::Backups | Page::Ready => self.go(Page::Folder),
+                Page::Targets => self.go(Page::Backups),
                 Page::Confirm { .. } => self.go(Page::Targets),
-                Page::Failed { .. } => self.search(),
                 _ => {}
             },
-            Action::Search => self.search(),
+            Action::Refresh => self.list_drives(),
             Action::Console => {
                 let hint = "echo The same in text: AWBack restore & echo Type exit to go back to the window.";
                 let _ = Command::new("cmd").args(["/k", hint]).creation_flags(CREATE_NEW_CONSOLE).spawn();
@@ -637,8 +861,65 @@ impl App {
                 blocks.push(Block::Progress);
                 (title.to_string(), String::new())
             }
+            Page::Home => {
+                blocks.push(Block::Item(Item {
+                    details: t("یک پشتیبان را روی یک درایو یا یک دیسک نو برگردانید", "Put a backup back on a drive or a new disk").into(),
+                    ..item(Action::Task(Task::Restore), Look::Row, t("بازیابی", "Restore"))
+                }));
+                blocks.push(Block::Item(Item {
+                    details: t("از یک درایو پشتیبان بگیرید، حتی اگر ویندوز بالا نمی‌آید", "Back up a drive, even if Windows does not start").into(),
+                    ..item(Action::Task(Task::Backup), Look::Row, t("پشتیبان‌گیری", "Back up"))
+                }));
+                (t("چه کاری انجام شود؟", "What do you want to do?").into(), String::new())
+            }
+            Page::Drives => {
+                for (i, d) in self.drives.iter().enumerate() {
+                    let action = if d.locked { Action::Unlock(d.letter) } else { Action::Drive(i) };
+                    blocks.push(Block::Item(Item {
+                        details: d.refusal.as_ref().unwrap_or(&d.details).clone(),
+                        tag: d.tag,
+                        enabled: d.refusal.is_none(),
+                        ..item(action, Look::Row, &d.title)
+                    }));
+                }
+                blocks.push(button(Action::Refresh, t("تازه کردن فهرست", "Refresh the list")));
+                blocks.push(button(Action::Back, t("برگشت", "Back")));
+                let title = match (self.task, &self.source) {
+                    (Task::Restore, _) => t("فایل پشتیبان روی کدام درایو است؟", "Which drive is the backup file on?"),
+                    (_, None) => t("از کدام درایو پشتیبان گرفته شود؟", "Which drive should be backed up?"),
+                    _ => t("پشتیبان روی کدام درایو ذخیره شود؟", "Which drive should the backup be saved on?"),
+                };
+                let lead = t("حرف درایوها این‌جا شاید با ویندوز فرق کند؛ به نام و اندازه نگاه کنید.", "Drive letters may differ from those in Windows; look at the names and sizes.");
+                (title.into(), lead.into())
+            }
+            Page::Folder => {
+                let Folder { path, folders, files, error } = &self.folder;
+                if let Some(error) = error {
+                    blocks.push(Block::Note(say!("خوانده نشد: {}", "Could not be read: {}", ltr(error)), RED));
+                }
+                let title = if self.task == Task::Backup {
+                    blocks.push(Block::Item(Item { enabled: error.is_none(), ..item(Action::SaveHere, Look::Main, t("در همین پوشه ذخیره شود", "Save in this folder")) }));
+                    t("پشتیبان در کدام پوشه ذخیره شود؟", "Which folder should the backup be saved in?")
+                } else {
+                    for (i, (name, bytes)) in files.iter().enumerate() {
+                        blocks.push(Block::Item(Item { details: size(*bytes), ..item(Action::File(i), Look::Row, &ltr(name)) }));
+                    }
+                    if files.is_empty() && error.is_none() {
+                        blocks.push(Block::Note(t("فایل پشتیبان (با پسوند wim) در این پوشه نیست.", "There is no backup file (ending with .wim) in this folder.").into(), TEXT_3));
+                    }
+                    t("فایل پشتیبان را انتخاب کنید", "Choose the backup file")
+                };
+                if !folders.is_empty() {
+                    blocks.push(Block::Heading(t("پوشه‌ها", "Folders").into()));
+                }
+                for (i, name) in folders.iter().enumerate() {
+                    blocks.push(Block::Item(item(Action::Folder(i), Look::Row, &ltr(name))));
+                }
+                blocks.push(button(Action::Back, t("برگشت", "Back")));
+                (title.into(), ltr(&path.display().to_string()))
+            }
             Page::Backups => {
-                let Found { backups, locked, folder_backups, unreadable } = &self.found;
+                let Image { path, backups, folder_backups } = &self.image;
                 for (i, b) in backups.iter().enumerate() {
                     let from = match b.description.split_once(": of ") {
                         Some((drive, computer)) => say!("درایو {} از رایانه {}", "Drive {} of the computer {}", ltr(&format!("{drive}:")), ltr(computer)),
@@ -646,40 +927,63 @@ impl App {
                     };
                     blocks.push(Block::Item(Item {
                         title: time_text(&b.time),
-                        details: say!("{from}، {}، در {}", "{from}, {}, in {}", size(b.bytes), ltr(&b.image.display().to_string())),
+                        details: say!("{from}، {}", "{from}, {}", size(b.bytes)),
                         tag: if i == 0 { t("تازه‌ترین", "Latest") } else { "" },
                         ..item(Action::Backup(i), Look::Row, "")
                     }));
                 }
-                for (letter, bytes) in locked {
-                    blocks.push(Block::Item(Item {
-                        title: say!("باز کردن قفل درایو {}", "Unlock drive {}", ltr(&format!("{letter}:"))),
-                        details: say!("{}؛ فقط اگر پشتیبان روی آن است", "{}; only if the backup is on it", size(*bytes)),
-                        tag: t("قفل BitLocker", "BitLocker lock"),
-                        ..item(Action::Drive(*letter), Look::Row, "")
-                    }));
-                }
-                for image in unreadable {
-                    blocks.push(Block::Note(say!("این فایل خوانده نشد: {}", "This file could not be read: {}", ltr(&image.display().to_string())), RED));
-                }
                 if *folder_backups > 0 {
                     let text = t(
-                        "پشتیبان پوشه‌ها این‌جا نیست؛ فایل‌های آن را در ویندوز با خود برنامه بیرون بیاورید.",
-                        "Backups of folders are not shown here; restore their files in Windows, with the program itself.",
+                        "پشتیبان پوشه‌ها این‌جا برنمی‌گردد؛ فایل‌های آن را در ویندوز با خود برنامه بیرون بیاورید.",
+                        "Backups of folders are not restored here; take their files out in Windows, with the program itself.",
                     );
                     blocks.push(Block::Note(text.into(), TEXT_3));
                 }
-                blocks.push(button(Action::Search, t("جست‌وجوی دوباره", "Search again")));
-                if backups.is_empty() {
-                    let lead = if locked.is_empty() {
-                        t("دیسک پشتیبان را وصل کنید و دوباره جست‌وجو کنید.", "Connect the backup disk and search again.")
-                    } else {
-                        t("اگر پشتیبان روی یکی از این درایوهاست، اول قفل آن را باز کنید.", "If the backup is on one of these drives, unlock it first.")
-                    };
-                    (t("پشتیبانی پیدا نشد", "No backup was found").into(), lead.into())
+                blocks.push(button(Action::Back, t("برگشت", "Back")));
+                let title = if backups.is_empty() {
+                    t("در این فایل پشتیبانِ درایو نیست", "This file has no backup of a drive")
                 } else {
-                    (t("کدام پشتیبان برگردد؟", "Which backup should be restored?").into(), t("تا وقتی در پایان تأیید نکنید، چیزی پاک نمی‌شود.", "Nothing is erased until you confirm it at the end.").into())
+                    t("کدام پشتیبان برگردد؟", "Which backup should be restored?")
+                };
+                (title.into(), ltr(&path.display().to_string()))
+            }
+            Page::Ready => {
+                let (Some(source), Some(file)) = (&self.source, self.backup_file()) else {
+                    return View { title: String::new(), lead: String::new(), blocks };
+                };
+                let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let exists = self.folder.files.iter().any(|(other, _)| other.eq_ignore_ascii_case(&name));
+                let target = drive_of(&file).ok().flatten().and_then(|letter| self.drives.iter().find(|d| d.letter == letter));
+                blocks.push(Block::Item(Item {
+                    details: say!("{} فایل روی آن است", "{} of files are on it", size(source.drive.used)),
+                    tag: t("از", "From"),
+                    enabled: false,
+                    ..item(Action::Back, Look::Fact, &source.drive.title)
+                }));
+                blocks.push(Block::Item(Item {
+                    details: say!("{} جای خالی", "{} free", size(target.map_or(0, |d| d.free))),
+                    tag: t("به", "To"),
+                    enabled: false,
+                    ..item(Action::Back, Look::Fact, &ltr(&file.display().to_string()))
+                }));
+                let text = if exists {
+                    t("این فایل از قبل هست. پشتیبان تازه به آن اضافه می‌شود و پشتیبان‌های قبلی آن می‌مانند.", "This file exists. The new backup is added to it, and those in it stay.")
+                } else {
+                    t("این فایل تازه ساخته می‌شود.", "This file will be made.")
+                };
+                blocks.push(Block::Note(text.into(), TEXT_2));
+                if target.is_some_and(|d| d.disk.is_some() && d.disk == source.drive.disk) {
+                    let text = t("مقصد روی همان دیسک است؛ اگر آن دیسک خراب شود، پشتیبان هم از دست می‌رود.", "It is on the same disk; if that disk fails, the backup is lost too.");
+                    blocks.push(Block::Note(text.into(), RED));
                 }
+                if !exists && target.is_some_and(|d| d.free < source.drive.used) {
+                    let text = t("جای خالی کمتر از حجم فایل‌هاست. پشتیبان فشرده می‌شود، ولی شاید باز جا نشود.", "There is less free space than files. The backup is compressed, but may still not fit.");
+                    blocks.push(Block::Note(text.into(), RED));
+                }
+                blocks.push(main(Action::Start, t("شروع پشتیبان‌گیری", "Start the backup")));
+                blocks.push(button(Action::Back, t("برگشت", "Back")));
+                let lead = t("درایو اول فقط خوانده می‌شود و چیزی روی آن عوض نمی‌شود.", "The first drive is only read; nothing on it changes.");
+                (t("پشتیبان گرفته شود؟", "Make this backup?").into(), lead.into())
             }
             Page::Unlock { letter, key, error } => {
                 blocks.push(Block::Key);
@@ -740,12 +1044,14 @@ impl App {
                 blocks.push(Block::Progress);
                 let careful = t("رایانه را خاموش نکنید و دیسک‌ها را جدا نکنید.", "Do not turn the computer off or remove a disk.");
                 let (title, lead) = match p.stage {
+                    Stage::Save => (t("گرفتن پشتیبان", "Making the backup"), t("اگر لغو کنید، پشتیبان‌های قبلی سر جایشان می‌مانند.", "If you cancel, the earlier backups stay as they are.")),
+                    Stage::Check if self.task == Task::Backup => (t("بررسی سلامت پشتیبان", "Checking the backup"), t("پشتیبان نوشته شد و حالا یک بار کامل خوانده می‌شود.", "The backup is written and is now read once from start to end.")),
                     Stage::Check => (t("بررسی سلامت پشتیبان", "Checking the backup"), t("هنوز چیزی پاک نشده است و می‌توانید لغو کنید.", "Nothing has been erased yet, and you can cancel.")),
                     Stage::Erase => (t("پاک کردن مقصد", "Erasing the destination"), careful),
                     Stage::Files => (t("برگرداندن فایل‌ها", "Restoring files"), careful),
                     Stage::Boot => (t("آماده کردن راه‌اندازی", "Preparing the start of Windows"), careful),
                 };
-                if p.stage == Stage::Check {
+                if matches!(p.stage, Stage::Check | Stage::Save) {
                     blocks.push(button(Action::Cancel, t("لغو", "Cancel")));
                 }
                 (title.into(), lead.into())
@@ -754,11 +1060,19 @@ impl App {
                 if self.winpe {
                     blocks.push(main(Action::Reboot, t("راه‌اندازی دوباره", "Restart")));
                 }
+                blocks.push(button(Action::Back, t("صفحه اول", "First page")));
+                if let (Task::Backup, Some(file)) = (self.task, self.backup_file()) {
+                    return View { title: t("پشتیبان گرفته شد", "The backup is done").into(), lead: ltr(&file.display().to_string()), blocks };
+                }
                 (t("بازیابی تمام شد", "The restore is done").into(), t("فلش را جدا کنید و رایانه را دوباره راه بیندازید.", "Remove the USB disk and restart the computer.").into())
             }
             Page::Failed { erased, error } => {
                 blocks.push(Block::Output(error.clone()));
                 blocks.push(main(Action::Back, t("از اول", "Start over")));
+                if self.task == Task::Backup {
+                    let lead = t("پشتیبان‌های قبلی سر جایشان هستند.", "The earlier backups are still there.");
+                    return View { title: t("پشتیبان گرفته نشد", "The backup failed").into(), lead: lead.into(), blocks };
+                }
                 let lead = if *erased {
                     t("مقصد پاک شده ولی بازیابی کامل نشده است. پشتیبان سر جایش است؛ دوباره امتحان کنید.", "The destination was erased, but the restore is not complete. The backup is still there; try again.")
                 } else {
@@ -804,7 +1118,8 @@ impl App {
             // The panel is at the right in Persian and at the left in English.
             VK_RIGHT | VK_LEFT if (key == VK_RIGHT) == english() => self.focus = 0,
             VK_RIGHT | VK_LEFT => self.focus = count - self.side().iter().filter(|i| i.enabled).count().min(count),
-            VK_RETURN | VK_SPACE if !repeated => {
+            // While something is read, only the side has buttons, and a second Enter would press one by mistake.
+            VK_RETURN | VK_SPACE if !repeated && !matches!(self.page, Page::Busy(_)) => {
                 if let Some(action) = actions.get(self.focus) {
                     self.act(*action);
                 }
@@ -813,7 +1128,7 @@ impl App {
                 let back = actions.iter().find(|a| matches!(a, Action::Back | Action::Cancel));
                 back.copied().into_iter().for_each(|a| self.act(a));
             }
-            VK_F5 if actions.contains(&Action::Search) => self.search(),
+            VK_F5 if actions.contains(&Action::Refresh) => self.list_drives(),
             _ => {}
         }
     }
@@ -850,6 +1165,7 @@ impl App {
         self.width = width as f32 / self.scale;
         self.draw(&mut canvas, self.width, height as f32 / self.scale);
         canvas.show(paint.hdc);
+        self.drawn = Instant::now();
         unsafe { EndPaint(self.window, &paint) };
     }
 
@@ -880,7 +1196,7 @@ impl App {
         let bottom = page.y + page.h - 24.0;
 
         let height = |block: &Block| match block {
-            Block::Item(Item { look: Look::Row, .. }) => 70.0,
+            Block::Item(Item { look: Look::Row | Look::Fact, details, .. }) if !details.is_empty() => 70.0,
             Block::Item(_) => 52.0,
             Block::Heading(_) => 30.0,
             Block::Note(text, _) => c.height(text, inner.w, 15.0) + 4.0,
@@ -954,19 +1270,32 @@ impl App {
         c.text(t("محیط نجات", "Rescue"), Rect { y: inner.y + 34.0, h: 24.0, ..inner }, 14.0, false, TEXT_3, Align::Start);
 
         let step = match self.page {
-            Page::Busy(_) | Page::Backups | Page::Unlock { .. } => 0,
+            // Without the steps, because they are not known yet.
+            Page::Home => usize::MAX,
+            Page::Busy(_) | Page::Drives | Page::Folder | Page::Backups | Page::Unlock { .. } => self.source.is_some() as usize,
             Page::Targets => 1,
-            Page::Confirm { .. } => 2,
+            Page::Confirm { .. } | Page::Ready => 2,
             Page::Running(_) | Page::Failed { .. } => 3,
             Page::Done => 4,
         };
-        let backup = || self.found.backups.get(self.backup).map(|b| time_text(&b.time));
-        let target = || match self.choice().place {
-            Place::Partition(letter) => say!("درایو {}", "Drive {}", ltr(&format!("{letter}:"))),
-            Place::Disk(number) => say!("کل دیسک {}", "Whole disk {}", own_digits(&number.to_string())),
+        let from = || match &self.source {
+            Some(source) => Some(source.drive.title.clone()),
+            None => self.image.backups.get(self.backup).map(|b| time_text(&b.time)),
         };
-        let steps = if english() { ["Backup", "Destination", "Confirm", "Restore"] } else { ["پشتیبان", "مقصد", "تأیید", "بازیابی"] };
-        for (i, name) in steps.iter().enumerate() {
+        let to = || match (self.backup_file(), self.task) {
+            (Some(file), _) => ltr(&file.display().to_string()),
+            (_, Task::Backup) => String::new(),
+            _ => match self.choice().place {
+                Place::Partition(letter) => say!("درایو {}", "Drive {}", ltr(&format!("{letter}:"))),
+                Place::Disk(number) => say!("کل دیسک {}", "Whole disk {}", own_digits(&number.to_string())),
+            },
+        };
+        let steps = match self.task {
+            _ if step == usize::MAX => [""; 4],
+            Task::Restore => [t("پشتیبان", "Backup"), t("مقصد", "Destination"), t("تأیید", "Confirm"), t("بازیابی", "Restore")],
+            Task::Backup => [t("درایو", "Drive"), t("محل ذخیره", "Where to save"), t("تأیید", "Confirm"), t("پشتیبان‌گیری", "Back up")],
+        };
+        for (i, name) in steps.iter().enumerate().filter(|(_, name)| !name.is_empty()) {
             let y = inner.y + 92.0 + 62.0 * i as f32;
             let dot = Rect::new(inner.x + inner.w - 30.0, y, 30.0, 30.0);
             if i < 3 {
@@ -984,8 +1313,8 @@ impl App {
             let text = Rect::new(inner.x, y, inner.w - 42.0, 30.0);
             c.text(name, text, 16.0, i == step, if i == step { TEXT } else { TEXT_2 }, Align::Start);
             let chosen = match i {
-                0 if step > 0 => backup(),
-                1 if step > 1 => Some(target()),
+                0 if step > 0 => from(),
+                1 if step > 1 => Some(to()),
                 _ => None,
             };
             if let Some(chosen) = chosen {
@@ -1009,7 +1338,8 @@ impl App {
         if let Some(number) = number {
             self.hits.push((r, number));
         }
-        let danger = matches!(item.action, Action::Target(..) | Action::Agree | Action::Start);
+        let erases = matches!(item.action, Action::Target(..) | Action::Agree | Action::Start);
+        let danger = erases && self.task == Task::Restore;
         let tone = if danger { RED } else if self.tone() == GREEN { GREEN } else { BLUE };
         let main = item.look == Look::Main && item.enabled;
         let fill = if main { tone } else if focused { mix(RAISED, tone, 0.14) } else { RAISED };
@@ -1017,9 +1347,10 @@ impl App {
             c.rect(r.inset(-3.0, -3.0), 15.0, if main { TEXT } else { tone });
             c.rect(r.inset(-1.0, -1.0), 13.0, PANEL);
         }
-        c.rect(r, 12.0, if item.enabled { fill } else { mix(PANEL, RAISED, 0.5) });
+        let lit = item.enabled || item.look == Look::Fact;
+        c.rect(r, 12.0, if lit { fill } else { mix(PANEL, RAISED, 0.5) });
 
-        let color = if main { CANVAS } else if item.enabled { TEXT } else { mix(PANEL, TEXT_3, 0.7) };
+        let color = if main { CANVAS } else if lit { TEXT } else { mix(PANEL, TEXT_3, 0.7) };
         match item.look {
             Look::Button | Look::Main => c.text(&item.title, r, 16.0, true, color, Align::Center),
             Look::Check(on) => {
@@ -1032,18 +1363,19 @@ impl App {
                 }
                 c.text(&item.title, Rect { w: r.w - 60.0, ..r }, 16.0, true, color, Align::Start);
             }
-            Look::Row => {
+            Look::Row | Look::Fact => {
                 let mut text = r.inset(20.0, 9.0);
                 if !item.tag.is_empty() {
                     let width = c.width(item.tag, 13.0, true) + 24.0;
                     let tag = Rect::new(r.x + 16.0, r.y + 21.0, width, 28.0);
-                    let tone = if item.enabled { BLUE } else { TEXT_3 };
+                    let tone = if lit { BLUE } else { TEXT_3 };
                     c.rect(tag, 14.0, mix(RAISED, tone, 0.18));
                     c.text(item.tag, tag, 13.0, true, tone, Align::Center);
                     text = Rect::new(tag.x + width + 14.0, text.y, r.x + r.w - 20.0 - (tag.x + width + 14.0), text.h);
                 }
-                c.text(&item.title, Rect { h: 28.0, ..text }, 17.0, true, color, Align::Start);
-                let details = if item.enabled { TEXT_2 } else { color };
+                let title = if item.details.is_empty() { text } else { Rect { h: 28.0, ..text } };
+                c.text(&item.title, title, 17.0, true, color, Align::Start);
+                let details = if lit { TEXT_2 } else { color };
                 c.text(&item.details, Rect { y: text.y + 28.0, h: 24.0, ..text }, 14.0, false, details, Align::Start);
             }
         }
@@ -1155,12 +1487,18 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_ERASEBKGND => return 1,
         // Alt+F4 would leave nothing but a console, or stop a restore.
         WM_CLOSE if app.winpe || matches!(app.page, Page::Running(_)) => return 0,
-        WM_APP => app.receive(),
-        WM_TIMER => {
-            if !matches!(app.page, Page::Busy(_) | Page::Running(_)) {
+        WM_APP => {
+            app.receive();
+            // The timer draws the progress. Drawing takes much of the processor from wimlib, which reports often.
+            if matches!(app.page, Page::Running(_)) {
                 return 0;
             }
         }
+        WM_TIMER => match &app.page {
+            Page::Busy(_) => {}
+            Page::Running(p) if p.percent.is_none() || app.drawn.elapsed().as_secs() >= 1 => {}
+            _ => return 0,
+        },
         WM_KEYDOWN => app.key(w as VIRTUAL_KEY, l & (1 << 30) != 0),
         WM_CHAR => app.character(w as u32),
         WM_MOUSEMOVE => match app.hit(l) {
@@ -1213,12 +1551,16 @@ pub fn run(english: bool) -> Result<()> {
             window,
             winpe,
             events: channel(),
-            page: Page::Backups,
-            found: Found::default(),
+            page: Page::Home,
+            task: Task::Restore,
+            drives: vec![],
+            source: None,
+            folder: Folder::default(),
+            image: Image::default(),
             backup: 0,
             disks: vec![],
             target: (0, 0),
-            check: Arc::default(),
+            running: Arc::default(),
             focus: 0,
             scroll: 0.0,
             reveal: true,
@@ -1226,8 +1568,8 @@ pub fn run(english: bool) -> Result<()> {
             scale: 1.0,
             width: 0.0,
             started: Instant::now(),
+            drawn: Instant::now(),
         }));
-        (*app).search();
         SetWindowLongPtrW(window, GWLP_USERDATA, app as isize);
         SetTimer(window, 1, 100, None);
         ShowWindow(window, SW_SHOW);
