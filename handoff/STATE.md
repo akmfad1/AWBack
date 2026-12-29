@@ -5,13 +5,13 @@ Updated: 2026-12-29 · by: Claude Opus 5.6
 None. The rescue USB and ISO need no ADK any more (D-034): made from WinRE of the running Windows, tried in VMware with Secure Boot: window opens,
 backup, restore of a whole disk that then started, BitLocker unlocked with the key, 2 GB of memory. `test/e2e.ps1` 24/24, unit tests 19/19.
 Two bugs found on the way and fixed: I-011 (Secure Boot), I-012 (bcdboot with an older Windows; the bcdboot of the ADK of 2018 is not affected).
-READMEs and all pictures are of the new version. 0.3.0 is released (2026-12-29, tag v0.3.0); the draft 517 on amirweb.me has its link and SHA-256, still unpublished.
+READMEs and all pictures are of the new version. 0.3.0 is released (2026-12-29, tag v0.3.0); 
 
 The installed copy and the rescue USB of the user are of acf71f7 (from the ADK): both work.
 
 ## Next steps
 0. 0.3.1 is released (2026-12-29, tag v0.3.1). The user installs it and tries the emptied storage and `cloud delete` with the real S3.
-   The draft 517 still links 0.3.0 (asked the user whether to change it).
+   The draft 517 links 0.3.1, still unpublished.
 1. The user reads and publishes the post on amirweb.me (draft 517; local copy `docs/blog/awback-intro.md`, not in git). A PATCH of its markdown
    drops the picture captions unless they are sent as image titles.
 2. The user installs the new build, makes the rescue USB again and tries it on a real computer with Secure Boot.
@@ -41,6 +41,6 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 0fb0f67 2026-12-29 0.3.1: remove copies from the cloud; a storage emptied by hand is sta… · 2 uncommitted
-**Last log entry:** 2026-12-29 14:59 · main@0fb0f67 · 0.3.1 released on GitHub
+**Git:** main · e8ca457 2026-12-29 Notes: 0.3.1 released · 2 uncommitted
+**Last log entry:** 2026-12-29 14:59 · main@e8ca457 · Draft 517 on amirweb.me moved to 0.3.1
 <!-- auto:end -->
