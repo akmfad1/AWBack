@@ -180,3 +180,11 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - connecting the same kind again is editing: empty secrets keep the old ones, nothing is saved unless the storage opens. Google signs in again on every edit, which also renews an ended sign-in
 - rejected: any number of storages with free names (more fields and choices than anybody asked for)
 - tags: cloud, gui
+
+### D-031 · 2026-12-29 · The box in the side column shows the free space of all drives
+- decision: one short line per drive (letter, bar, free space), the destination of the chosen backup with the mark of the program and also while it is away; amber under 10% free; total and label on hover; more than six drives scroll
+- it is read every 3 s on every page and during a job; a new drive starts a full refresh only when no job runs, the end of the job does it otherwise
+- left out: drives without a size (empty card reader, closed BitLocker) and discs
+- rejected by the user's choice: taking the box away, or one line for the backup disk only
+- pictures without a build: headless Chrome with a made-up window.__TAURI__ (N-012), inside a function, or its names collide with those of app.js
+- tags: gui

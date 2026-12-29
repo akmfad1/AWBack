@@ -74,7 +74,7 @@ const planName = (p) => (p.id === p.source ? `${p.id}:` : p.id);
 let drives = { volumes: [], disks: [], system: "C" };
 const states = new Map(); // by the id of a plan: answer of `backups`
 let state = null; // the one of `plan`
-let job = null; // { kind, request, after, title, phase, text, percent, done, since, samples }
+let job = null; // { kind, request, after, title, phase, text, percent, step, since, samples }
 let page = "home";
 let clouds = []; // storages that are connected: { kind, place, options }
 let marked = null; // names of the versions to delete, while they are being chosen
@@ -139,9 +139,12 @@ const ERRORS = [
   [/no cloud storage is connected|by another Windows user/, t`فضای ابری وصل نیست. آن را در «تنظیمات برنامه» وصل کنید.`],
   [/signing in to Google failed/, t`ورود به گوگل انجام نشد. شناسه و رمز برنامه گوگل را بررسی کنید.`],
   [/Permission denied \(|Host key verification failed/, t`سرور کلید این رایانه را نپذیرفت.`],
-  [/it was not sent to the cloud/, t`پشتیبان گرفته شد، ولی به همه فضاهای ابری نرفت.`],
   [/No space|not enough space|disk full/i, t`دیسک مقصد جای خالی ندارد.`],
 ];
+
+/** What to say when the backup was made and only what comes after it failed. */
+const onlyAfter = (error) => /backup is good, but it was not sent/.test(error) ? t`پشتیبان گرفته شد، ولی به همه فضاهای ابری نرفت.`
+  : /backup is good, but/.test(error) ? t`پشتیبان گرفته شد، ولی دستور پس از آن ناموفق بود.` : null;
 
 let noteTimer;
 
@@ -264,7 +267,7 @@ function status(p, state) {
   if (state.broken) return ["alarm", t`فایل پشتیبان خوانده نمی‌شود.`, t`شاید برنامه دیگری مشغول نوشتن آن است، یا فایل خراب است.`, t`فایل خوانده نمی‌شود`];
   const newest = state.backups.at(-1);
   const failure = failureOf(state.runs.at(-1));
-  if (failure) return ["alarm", t`آخرین پشتیبان ناموفق بود.`, failure, t`آخرین اجرا ناموفق بود`];
+  if (failure) return ["alarm", onlyAfter(failure) ?? t`آخرین پشتیبان ناموفق بود.`, failure, t`آخرین اجرا ناموفق بود`];
   if (!newest) return ["alarm", t`هنوز پشتیبانی ندارید.`, p.drive ? t`اولین بار کل درایو خوانده می‌شود و چند ساعت طول می‌کشد. رایانه را روشن بگذارید.` : t`اولین بار همه پوشه‌ها خوانده می‌شوند.`, t`بدون نسخه`];
   const days = daysAgo(timeOf(newest.name));
   return days > app.late
@@ -305,9 +308,10 @@ function spark(runs) {
 }
 
 function renderPlans() {
+  const ofPlan = job?.request.plan ?? job?.request.image; // not so for a rescue disk or the cloud storages
   $("plans").replaceChildren(...plans.map((p) => {
     const known = states.has(p.id);
-    const [tone, , , short] = job && p === plan ? ["busy", , , job.title] : known ? status(p, states.get(p.id)) : ["", , , "…"];
+    const [tone, , , short] = ofPlan && p === plan ? ["busy", , , job.title] : known ? status(p, states.get(p.id)) : ["", , , "…"];
     const button = element("button", { className: "plan", disabled: !!job, onclick: () => {
       usePlan(p);
       if (known) render();
@@ -360,17 +364,29 @@ function planMenu(p) {
 
 const volumeAt = (path) => (path[1] === ":" ? drives.volumes.find((v) => v.letter === path[0].toUpperCase()) : null);
 
+/** The free space of all drives; the destination of the chosen backup is marked, also while it is away. */
 function renderDisk() {
-  const volume = plan && volumeAt(plan.to);
-  $("disk").hidden = !volume;
-  if (!volume) return;
-  const used = volume.size - volume.free;
-  $("disk").querySelector("bdi").textContent = `${volume.letter}:`;
-  $("disk").querySelector("strong").textContent = t`${size(volume.free)} خالی`;
-  $("disk").querySelector(".track").style.setProperty("--p", used / volume.size);
-  const [filled, total] = $("disk").lastElementChild.children;
-  filled.textContent = t`${size(used)} پر`;
-  total.textContent = t`از ${size(volume.size)}`;
+  const target = plan?.to[1] === ":" ? plan.to[0].toUpperCase() : "";
+  // An empty card reader and a drive that BitLocker keeps closed have no size; discs are always full.
+  const shown = drives.volumes.filter((v) => v.size && !["CDFS", "UDF"].includes(v.fs));
+  if (target && !shown.some((v) => v.letter === target)) shown.push({ letter: target });
+  shown.sort((a, b) => (a.letter < b.letter ? -1 : 1));
+  const rows = shown.map((v) => {
+    const track = element("div", { className: "track" }, element("i"));
+    track.style.setProperty("--p", v.size ? (1 - v.free / v.size).toFixed(3) : 0);
+    const row = element("li", { className: v.size ? "" : "away" },
+      element("strong", { textContent: v.letter }), v.letter === target ? icon("layers") : element("i"),
+      track, element("span", { textContent: v.size ? size(v.free) : t`وصل نیست` }));
+    if (v.free < v.size / 10) row.dataset.tone = "late";
+    row.title = [v.size && `\u2066${v.letter}: ${v.label}\u2069`, v.size && t`${size(v.free)} خالی از ${size(v.size)}`, v.letter === target && t`مقصد این پشتیبان`].filter(Boolean).join("\n");
+    return row;
+  });
+  // Every 3 seconds: a new row would close the tooltip under the mouse.
+  const list = $("disk").querySelector("ul");
+  if (list.innerHTML === rows.map((row) => row.outerHTML).join("")) return;
+  const place = list.scrollTop;
+  list.replaceChildren(...rows);
+  list.scrollTop = place;
 }
 
 /** Bytes that a backup reads: known for a drive, and for folders after the first backup. */
@@ -452,6 +468,7 @@ function render() {
   renderHistory();
   renderVersions();
 
+  renderPage();
   $("idle").hidden = !!job;
   $("busy").hidden = !job;
   // Stopping these half-way leaves an unusable USB disk or a large temporary file.
@@ -578,19 +595,28 @@ const STORAGES = {
     hint: t`در Google Cloud Console یک برنامه از نوع Desktop app بسازید، Google Drive API را روشن کنید و برنامه را Publish کنید؛ وگرنه ورود پس از هفت روز باطل می‌شود. پس از زدن «وصل کن» مرورگر برای ورود باز می‌شود. AWBack فقط فایل‌های خودش را می‌بیند.` },
 };
 
+/** What the program prints, the name of the step, and the title if the job is no longer what it began as. */
 const PHASES = [
   [/^Scanning/, t`فهرست کردن فایل‌ها`],
   [/^Archiving/, t`ذخیره فایل‌ها`],
   [/^Verifying/, t`بررسی سلامت`],
   [/^Copying file data/, t`کپی فایل پشتیبان`],
   [/^Extracting/, t`بیرون آوردن فایل‌ها`],
+  [/^Formatting the USB/, t`پاک کردن فلش`],
   [/^Copying WinPE/, t`کپی فایل‌های راه‌انداز`],
-  [/^Adding BitLocker/, t`افزودن BitLocker؛ چند دقیقه طول می‌کشد`],
+  [/^Adding BitLocker/, t`افزودن BitLocker`],
+  [/^Copying the boot image/, t`کپی سیستم نجات`],
   [/^Writing the ISO/, t`نوشتن فایل ISO`],
-  ...Object.entries(STORAGES).map(([kind, { name }]) => [new RegExp(`^Sending to ${kind}`), t`ارسال به ${name}`]),
+  ...Object.entries(STORAGES).map(([kind, { name }]) => [new RegExp(`^Sending to ${kind}`), t`ارسال به ${name}`, JOBS.send[0]]),
+  [/^Removing old copies/, t`پاک کردن نسخه‌های قدیمی از ابر`, JOBS.send[0]],
   [/^Downloading from the cloud/, t`دریافت از ابر`],
   [/^Sign in to Google/, t`در مرورگری که باز شد، وارد حساب گوگل شوید`],
 ];
+/** Jobs of the rescue page, which shows their progress itself, and their steps. */
+const RESCUE = {
+  usb: [t`پاک کردن فلش`, t`کپی فایل‌های راه‌انداز`, t`افزودن BitLocker`, t`کپی سیستم نجات`],
+  iso: [t`کپی فایل‌های راه‌انداز`, t`افزودن BitLocker`, t`کپی سیستم نجات`, t`نوشتن فایل ISO`],
+};
 const UNITS = { bytes: t`بایت`, KiB: t`کیلوبایت`, MiB: t`مگابایت`, GiB: t`گیگابایت`, TiB: t`ترابایت` };
 const bytesIn = (amount, unit) => amount * 1024 ** Object.keys(UNITS).indexOf(unit);
 
@@ -612,18 +638,22 @@ async function start(request, after, kind = request.kind) {
 
 listen("job", ({ payload: line }) => {
   if (!job) return;
-  const phase = PHASES.find(([pattern]) => pattern.test(line))?.[1];
-  if (phase && phase !== job.phase) Object.assign(job, { phase, text: "", percent: null, since: Date.now(), samples: [] });
+  const [, phase, title = JOBS[job.kind][0]] = PHASES.find(([pattern]) => pattern.test(line)) ?? [];
+  if (phase && phase !== job.phase) {
+    Object.assign(job, { phase, title, text: "", percent: null, since: Date.now(), samples: [] });
+    renderPlans();
+  }
   const progress = line.match(/([\d.]+) (\w+) of ([\d.]+) (\w+) \((\d+)%\)/);
   const scanned = line.match(/([\d.]+) (\w+) scanned \((\d+) files/);
+  const steps = line.match(/ steps \((\d+)%\)/);
   if (progress) {
     const [, done, doneUnit, total, totalUnit, percent] = progress;
     job.percent = Number(percent);
-    job.text = t`${ownDigits(done)}${doneUnit === totalUnit ? "" : ` ${UNITS[doneUnit]}`} از ${ownDigits(total)} ${UNITS[totalUnit]}`;
+    job.text = t`${number.format(done)}${doneUnit === totalUnit ? "" : ` ${UNITS[doneUnit]}`} از ${number.format(total)} ${UNITS[totalUnit]}`;
     sample(bytesIn(Number(done), doneUnit));
   } else if (scanned) {
     job.text = t`${number.format(scanned[3])} فایل، ${ownDigits(scanned[1])} ${UNITS[scanned[2]]}`;
-  }
+  } else if (steps) job.percent = Number(steps[1]);
   renderProgress();
 });
 
@@ -656,10 +686,12 @@ function renderProgress() {
   $("progress").style.setProperty("--p", (job.percent ?? 0) / 100);
   if (known) $("left").textContent = remaining();
 
-  const steps = job.kind === "backup" ? [...PHASES.slice(0, job.request.plan.verify ? 3 : 2).map(([, name]) => name), ...job.request.plan.cloud.map((kind) => t`ارسال به ${STORAGES[kind].name}`)]
-    : job.kind === "move" && job.phase ? [t`کپی فایل پشتیبان`, t`بررسی سلامت`] : [];
-  const step = steps.indexOf(job.phase);
-  $("steps").replaceChildren(...steps.map((name, i) => element("li", { textContent: name, className: i < step ? "done" : i === step ? "active" : "" })));
+  const sending = (kinds) => kinds.map((kind) => t`ارسال به ${STORAGES[kind].name}`);
+  const steps = job.kind === "backup" ? [...PHASES.slice(0, job.request.plan.verify ? 3 : 2).map(([, name]) => name), ...sending(job.request.plan.cloud)]
+    : job.kind === "send" ? sending(job.request.clouds)
+    : job.kind === "move" && job.phase ? [t`کپی فایل پشتیبان`, t`بررسی سلامت`] : RESCUE[job.kind] ?? [];
+  if (steps.includes(job.phase)) job.step = steps.indexOf(job.phase); // tidying the cloud is part of the step before it
+  $("steps").replaceChildren(...steps.map((name, i) => element("li", { textContent: name, className: i < job.step ? "done" : i === job.step ? "active" : "" })));
   renderSpeed();
 }
 
@@ -691,11 +723,13 @@ function renderSpeed() {
 }
 
 listen("job-end", async ({ payload: [ok, output] }) => {
-  const { kind, request, after, cancelled } = job;
+  const { kind, request, after, cancelled, title } = job;
+  const failure = onlyAfter(output) ?? JOBS[kind][2];
   job = null;
   if (ok) after?.();
-  if (cancelled) note(t`کار لغو شد. نسخه‌های قبلی دست نخورده‌اند.`);
-  else if (!ok) failed(JOBS[kind][2], output);
+  if (cancelled && kind === "backup" && title === JOBS.send[0]) note(t`ارسال به ابر لغو شد. پشتیبان تازه گرفته شده و سر جایش است.`);
+  else if (cancelled) note(t`کار لغو شد. نسخه‌های قبلی دست نخورده‌اند.`);
+  else if (!ok) failed(failure, output);
   else if (["extract", "get"].includes(kind)) {
     choose(null);
     note(JOBS[kind][1], "", [t`باز کردن پوشه`, () => invoke("show_folder", { path: request.to })]);
@@ -703,7 +737,7 @@ listen("job-end", async ({ payload: [ok, output] }) => {
   else note(JOBS[kind][1]);
   if ($("shutdown").checked && !cancelled) {
     invoke("shutdown", { on: true });
-    note(t`${JOBS[kind][ok ? 1 : 2]} رایانه یک دقیقه دیگر خاموش می‌شود.`, "", [t`خاموش نشود`, () => {
+    note(t`${ok ? JOBS[kind][1] : failure} رایانه یک دقیقه دیگر خاموش می‌شود.`, "", [t`خاموش نشود`, () => {
       invoke("shutdown", { on: false });
       $("note").hidden = true;
     }]);
@@ -1375,24 +1409,34 @@ $("app-late").onchange = () => {
   render();
 };
 
-// Notices a USB disk or the backup disk being connected or removed.
+// Notices drives being connected, removed or filled, also during a job; its end reads the backups again.
 setInterval(async () => {
-  if (job || document.hidden || !["home", "usb"].includes(page)) return;
+  if (document.hidden) return;
   const now = await invoke("drives");
   const key = (d) => JSON.stringify([d.disks, d.volumes.map((v) => [v.letter, v.disk, v.fs])]);
-  if (key(now) === key(drives)) return;
+  if (job || key(now) === key(drives)) {
+    drives = now;
+    renderDisk();
+    if (plan) renderEnds();
+    return;
+  }
   await refresh();
   if (page === "usb") renderSticks();
 }, 3000);
 
 /* ---------- pages and buttons ---------- */
 
+function renderPage() {
+  const shown = page === "usb" && RESCUE[job?.kind] ? "home" : page; // where the progress is
+  for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== shown;
+}
+
 function show(name) {
   page = name;
   // The rescue disk belongs to no backup, and without a backup only the way home is left.
   document.querySelector("nav").hidden = !!plan && name === "usb";
   for (const tab of document.querySelectorAll("nav > button")) tab.hidden = !plan && tab.dataset.page !== "home";
-  for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== name;
+  renderPage();
   for (const button of document.querySelectorAll("[data-page]")) {
     if (button.dataset.page === name) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");

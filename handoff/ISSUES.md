@@ -44,3 +44,13 @@ Format: `### I-NNN · date · open|fixed · title`, then symptom / cause / tried
 - cause: they used --solid, which is nearly white in the alarm state ('not set up'), under a white knob
 - tags: gui, css
 - fix (2026-12-28): on is green in every state; seen in the dark and light theme
+
+### I-008 · 2026-12-29 · fixed · Making the rescue USB or ISO showed no progress, and its text stood below a backup
+- cause: the progress was drawn only on the home page; every job wrote its title below the chosen backup
+- tags: gui, usb
+- fix (2026-12-29): the program names each step (formatting, WinPE, BitLocker n of 6, copy of the boot image in MiB) and the rescue page shows bar and steps while it runs; only jobs of a backup write below it. Window test 28/28 with a stand-in program; not yet with a real disk
+
+### I-009 · 2026-12-29 · fixed · While sending to the cloud the window still said it was backing up
+- also: a backup whose sending failed was called 'not made' and 'made' in one message; cancelling while sending did not say that the new backup stays
+- tags: gui, cloud
+- fix (2026-12-29): the title follows the step (PHASES has a third field), tidying the cloud is shown, onlyAfter() words the failure, own message for a cancelled sending

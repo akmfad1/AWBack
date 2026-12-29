@@ -4,7 +4,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_FLAG_WRITE_THROUGH};
 use windows::Win32::Storage::Imapi::{
     BootOptions, EmulationNone, FsiFileSystemISO9660, FsiFileSystemUDF, FsiFileSystems, IBootOptions, IFileSystemImage,
     IMAPI_MEDIA_TYPE_DISK, MsftFileSystemImage, PlatformEFI,
@@ -49,6 +49,7 @@ pub fn make_usb(number: u32) -> Result<()> {
     println!("EVERYTHING ON THIS DISK WILL BE ERASED.");
     confirm_erase(&format!("ERASE DISK {number}"))?;
 
+    println!("Formatting the USB disk...");
     let letter = disk::free_letter(&[])?;
     // Windows formats FAT32 only up to 32 GB, and UEFI needs FAT32.
     let size = if d.size > 32 << 30 { " size=32000" } else { "" };
@@ -132,10 +133,9 @@ fn write_media(winpe: &Path, root: &Path) -> Result<()> {
     let work = std::env::temp_dir().join(format!("AWBack-usb-{}", std::process::id()));
     fs::create_dir_all(work.join("mount"))?;
     let result = make_boot_image(winpe, &work).and_then(|boot| {
-        println!("Copying the boot image...");
         fs::create_dir_all(root.join("sources"))?;
-        fs::copy(boot, root.join(r"sources\boot.wim"))?;
-        Ok(())
+        // Otherwise the progress would be that of the memory of Windows, far ahead of a slow USB disk.
+        backup::copy("Copying the boot image", &boot, &root.join(r"sources\boot.wim"), FILE_FLAG_WRITE_THROUGH.0)
     });
     let _ = fs::remove_dir_all(&work);
     result
@@ -155,11 +155,16 @@ fn add_bitlocker(winpe: &Path, boot: &Path, mount: &Path) -> Result<()> {
     println!("Adding BitLocker to WinPE, which takes a few minutes...");
     let (boot, mount) = (boot.display(), mount.display());
     let mount_dir = format!("/MountDir:{mount}");
-    tool("dism", &["/Mount-Image", &format!("/ImageFile:{boot}"), "/Index:1", &mount_dir])?;
     let packages = ["WinPE-WMI.cab", r"en-us\WinPE-WMI_en-us.cab", "WinPE-SecureStartup.cab", r"en-us\WinPE-SecureStartup_en-us.cab"];
-    let result = packages.iter().try_for_each(|package| {
+    // Mounting comes before them and unmounting after them.
+    let show = |done: usize| println!("Adding BitLocker to WinPE: {done} of 6 steps ({}%) done", done * 100 / 6);
+    tool("dism", &["/Mount-Image", &format!("/ImageFile:{boot}"), "/Index:1", &mount_dir])?;
+    show(1);
+    let result = packages.iter().zip(2..).try_for_each(|(package, done)| {
         let path = winpe.join("WinPE_OCs").join(package);
-        tool("dism", &[&*format!("/Image:{mount}"), "/Add-Package", &format!("/PackagePath:{}", path.display())])
+        tool("dism", &[&*format!("/Image:{mount}"), "/Add-Package", &format!("/PackagePath:{}", path.display())])?;
+        show(done);
+        Ok(())
     });
     let result = result.and_then(|_| tool("dism", &["/Unmount-Image", &mount_dir, "/Commit"]));
     if result.is_err() {
@@ -179,7 +184,7 @@ fn add_program(boot: &Path, startnet: &Path) -> Result<()> {
     let mut child = Command::new(wimlib.join("wimlib-imagex.exe"))
         .arg("update")
         .arg(boot)
-        .arg("1")
+        .args(["1", "--quiet"])
         .stdin(Stdio::piped())
         .spawn()?;
     let mut input = child.stdin.take().context("no stdin")?;

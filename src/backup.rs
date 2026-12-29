@@ -515,7 +515,7 @@ pub fn move_image(from: &Path, args: &BackupArgs, when: &When) -> Result<()> {
         Err(_) if !exists => false,
         Err(e) if e.kind() == ErrorKind::CrossesDevices => {
             let partial = to.with_extension("wim.partial");
-            let result = copy(from, &partial).and_then(|_| wim::verify(&partial)).and_then(|_| Ok(std::fs::rename(&partial, &to)?));
+            let result = copy("Copying file data", from, &partial, 0).and_then(|_| wim::verify(&partial)).and_then(|_| Ok(std::fs::rename(&partial, &to)?));
             if result.is_err() {
                 let _ = std::fs::remove_file(&partial);
             }
@@ -581,12 +581,12 @@ pub(crate) fn show_progress(what: &str, done: u64, total: u64) {
     let _ = std::io::stdout().flush();
 }
 
-/// Copies a file and shows the progress.
-fn copy(from: &Path, to: &Path) -> Result<()> {
+/// Copies a file and shows the progress. `flags` are those of Windows for the new file.
+pub(crate) fn copy(what: &str, from: &Path, to: &Path, flags: u32) -> Result<()> {
     // Nothing may write to the file meanwhile, or that would be lost.
     let mut source = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(from)?;
     let total = source.metadata()?.len();
-    let mut target = std::fs::File::create(to)?;
+    let mut target = std::fs::File::options().write(true).create(true).truncate(true).custom_flags(flags).open(to)?;
     let (mut buffer, mut done, mut shown) = (vec![0; 4 << 20], 0, Instant::now());
     loop {
         let n = source.read(&mut buffer)?;
@@ -594,7 +594,7 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
         done += n as u64;
         if n == 0 || shown.elapsed() > Duration::from_millis(500) {
             shown = Instant::now();
-            show_progress("Copying file data", done, total);
+            show_progress(what, done, total);
         }
         if n == 0 {
             println!();

@@ -99,3 +99,17 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - only one window runs per identifier; a second one ends at once with code 0. Build the test copy with TAURI_CONFIG='{"identifier":"ir.test.awback"}', and do not close the one of the user
 - wait for the start of the page before writing localStorage: findCloud saves the plans
 - tags: gui, test
+
+### N-018 · 2026-12-29 · Making a rescue USB: times, and why the boot image is written through
+- real run of 2026-12-29 on a Silicon Power 8 GB (dism.log): mount 9 s, four packages 12 s, unmount with commit 29 s; 'a few minutes' is long for this PC
+- written through (FILE_FLAG_WRITE_THROUGH) because the plain copy reports 272 MB as written after 0.15 s of the 0.4 s it needs on the NVMe, and much earlier on a USB disk; written through takes no longer
+- to see the pages without a disk: a stand-in AWBack.exe that prints the same lines, next to the debug window (N-005); the usb job then only compares model and size with a disk that is there
+- tags: usb, winpe, gui
+
+### N-019 · 2026-12-29 · A backup that stops for seconds: Defender holds unknown exe, dll and zip files
+- real run 'mypp' of 2026-12-29 (0.2.0, 21,600 files, 7.93 GB, LZX:20): 664 s reading = 12 MB/s on an NVMe that was over 90% idle, then 44 s verifying; bursts of 50-90 MB/s between stops of 4-5 s with no disk and no CPU use
+- opening samples on D for the first time: text and pictures 5-10 ms, exe/dll/zip 2.5-6.5 s even at 60 KB; again 0.2 ms. During such a stop MsMpEng did 5 times its idle operations and 3.5 times its idle traffic (one clean sample), the Acronis services nothing extra. Probably its cloud check (block at first sight is on, 172 ms to the server); not proven
+- a release build ran beside the first four minutes and took part of the speed; the stops went on without it
+- second run of the same plan ten minutes later: 347 s instead of 664 s for reading (this run had no verify), 2 MB added; it stood still about 20% of the time instead of most of it, and while moving read only 27 MB/s, because Defender still scans every file (0.7 core, 5 GB read by it)
+- not tried: an exclusion of the process wimlib-imagex.exe, which is the user's decision
+- tags: performance, defender, backup
