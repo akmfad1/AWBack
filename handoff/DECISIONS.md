@@ -188,3 +188,11 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - rejected by the user's choice: taking the box away, or one line for the backup disk only
 - pictures without a build: headless Chrome with a made-up window.__TAURI__ (N-012), inside a function, or its names collide with those of app.js
 - tags: gui
+
+### D-032 · 2026-12-29 · The program makes the VSS snapshot itself, tells SQL Server only, and opens files ahead on eight threads
+- decision: src/vss.rs makes one snapshot of all source drives; wimlib reads from its path. All files are opened beside it, 8 at a time, unless they are on a hard disk with a head. If the snapshot fails, a warning is printed and wimlib makes its own as before
+- why: the user wanted more speed and SQL Server told. wimlib tells no writer and opens one file after the other, while Defender holds each new program for seconds (N-019 to N-022)
+- only the writer of SQL Server is enabled: with all of them, Windows deletes files such as Outlook's *.ost from the snapshot (registry key FilesNotToSnapshot), and they would silently be missing from the backup
+- vssapi.dll is loaded only for a backup, because the same program has to start in WinPE
+- rejected: another tool than wimlib (restic: a folder with a password instead of one file, restore from WinPE would have to be made anew); an exclusion in Defender (less safe, and not needed)
+- tags: vss, sql, defender, performance

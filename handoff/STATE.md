@@ -2,16 +2,19 @@
 Updated: 2026-12-29 · by: Claude Opus 5.6
 
 ## Active task
-None. Progress of the rescue USB and of sending to the cloud (I-008, I-009) and the box with the free space of all drives (D-031) are committed, not pushed.
-The user runs the installed copy in `C:\Program Files\AWBack` and has these changes there since 2026-12-29; `dist` still holds 0.2.0 as released.
+Own VSS snapshot with SQL Server and files opened ahead (D-032): built in, tested and committed, not pushed. `target\release\AWBack.exe` is the tested build; it is
+neither in `dist` (0.2.0 as released) nor in `C:\Program Files\AWBack`, which the user runs. Commits since 7ab5e94 (I-008, I-009, D-031) are not pushed.
 The home pictures of the READMEs still show the old box.
 Version 0.2.0 is the newest on GitHub Releases; a 0.2.1 with these changes is not made.
 
 ## Done recently (2026-12-29)
+- D-032: `e2e-folders.ps1` 46/46, unit tests 17/17, clippy clean; the same folder in 10 s instead of 27 s (N-023).
+- Real run '45' watched: a folder with the live SQL Server database TimexAW, 848 s, all files right (N-020).
 - Progress and texts of the rescue USB, the ISO and the cloud copy (I-008, I-009, N-018). Box of all drives (D-031). Window 29/29, unit tests 15/15, clippy clean.
 - The day before: several clouds (D-030), settings as a sheet (D-029), cloud copy (D-027), installer (D-028), English (D-026).
 
 ## Next steps
+- Install the new `AWBack.exe`, then let the user repeat plan '45' and compare with 848 s; then the whole drive C.
 - Introduction of the program for amirweb.me (Persian, features only): a draft in the site's panel; the user publishes it after testing a restore.
   With a new release its download link and SHA-256 change too. Local copy `docs/blog/awback-intro.md`, not in git.
 1. The folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
@@ -26,10 +29,10 @@ Not there yet, on request: runs while nobody is signed in, delay of missed runs,
 several folders, e-mail.
 
 ## Untested / needs the user
-- `e2e-folders.ps1` on 2026-12-28: 44 of 45, all of the cloud part; the one failure was the test itself, corrected since but not run again.
+- D-032: a whole drive with hundreds of thousands of files (how long Defender remembers), a source on a hard disk, cancelling half-way, a backup from the window.
 - Cloud: works with a real S3 (Arvan, 2026-12-28, N-016: 42 MB sent after a backup in 79 s, downloaded in 17 s, identical). Not tried: a real server, Google Drive (also not its editing, which signs in again), a file of hundreds of GB; a scheduled run that sends to the cloud.
 - English: a recovery USB or ISO made by the program itself (needs an administrator; the ISO of the test was put together by hand), the menu
-  next to the clock (only that setting it gives no error), the message of a real failed schedule. `e2e-folders.ps1` was not run again (needs an administrator).
+  next to the clock (only that setting it gives no error), the message of a real failed schedule.
 - `C:\awb-shot` holds a made-up `PC-C.wim` of a test; delete it, or the recovery window lists it.
 - `--shutdown` really turning the PC off, and moving a file of hundreds of GB. Rename, move and delete from the window were tried up to the
   administrator check; the commands behind them ran in the e2e test.
@@ -44,13 +47,13 @@ several folders, e-mail.
   elevated window outside the Claude app (N-001, N-007).
 - A real Windows 11 image: the VM test system was WinPE, not Windows 11.
 - Starting from a real USB stick, and Secure Boot with the installed ADK WinPE (build 17763, 2018). If it does not boot, use a newer ADK.
-- First backup speed of C: Defender scans every file read and holds unknown programs for seconds (N-019). A second run of the same plan took half the time.
+- Backup of a SQL Server database: the copy was checked page by page (N-020), not yet attached to a server with DBCC CHECKDB; a database that is being written during the snapshot was not tried.
 - Public GitHub repo, MIT licence (chosen by the user): `akmfad1/AWBack`, branch `main`. The programs in `dist` are not in git; build and copy them.
 - Drive D is nearly full; build with `CARGO_TARGET_DIR` on C if needed.
 - Keep Acronis until a real restore has been proven.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 7ab5e94 2026-12-28 New pictures with the cloud copy, readmes brought up to 0.2.0 · 11 uncommitted
-**Last log entry:** 2026-12-29 08:49 · main@7ab5e94 · Two real runs measured (Defender, N-019); box with the free space of all drives (D-031)
+**Git:** main · a96c272 2026-12-29 Progress of the rescue USB and the cloud copy; free space of all drives · 12 uncommitted
+**Last log entry:** 2026-12-29 09:55 · main@a96c272 · Own VSS snapshot built into the backup (D-032, N-023)
 <!-- auto:end -->

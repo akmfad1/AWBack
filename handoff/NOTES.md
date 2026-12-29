@@ -113,3 +113,36 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - second run of the same plan ten minutes later: 347 s instead of 664 s for reading (this run had no verify), 2 MB added; it stood still about 20% of the time instead of most of it, and while moving read only 27 MB/s, because Defender still scans every file (0.7 core, 5 GB read by it)
 - not tried: an exclusion of the process wimlib-imagex.exe, which is the user's decision
 - tags: performance, defender, backup
+
+### N-020 · 2026-12-29 · A live SQL Server database in the backup: no locked-file error, no bad page in use, but SQL Server is not told about the snapshot
+- real run '45' of 2026-12-29 09:02 (D:\DelphiOutPut\Exe\TimexAW to a hard disk E, LZX:20, with verify): 848 s, 13.66 GB in 1,712 files, 7.27 GB written, no error; the live database TimexAW of the instance SQL2022 (mdf 411 MB, ldf 398 MB) was in it
+- the mdf taken out of the backup: all 46,957 pages in use have a right checksum. 404 pages with a wrong one are free space (PFS says not allocated), so count only allocated pages
+- SQL Server logs no 'I/O is frozen' (event 3197) for our snapshots, while it does every day at 15:01, probably for Acronis: wimlib's library has no call of GatherWriterMetadata, so writers take no part. State as after a power cut, as the readmes say; safe only while mdf and ldf are on one drive
+- the database was idle (1 write since the start of SQL Server), so writing during the snapshot is not covered
+- speed: 200-390 MB/s for the first 20 s (large .bak), then 3-15 MB/s with stops; 8.9 GB of the folder are 346 exe files. Defender held about one full core while both disks were idle (D over 90%, queue of E at 0). Stronger evidence for N-019
+- not tried: exclusion of wimlib-imagex.exe (the user's decision); opening the next files on several threads, so that Defender scans them side by side
+- tags: sql, vss, backup, defender, performance
+
+### N-021 · 2026-12-29 · Defender lets eight files through side by side: 27-50 MB/s instead of 3-8; own VSS snapshot would also tell SQL Server
+- measured 2026-12-29 on exe and dll files not read lately (D:\DelphiOutPut\Exe Pooya, Soha, Nikan; live files, not a snapshot), in turns: one at a time 8.4 and 3.0 MB/s, eight at a time 50.2 and 26.5 MB/s. Defender used under 0.2 core and the disk was 99% idle, so each file waits (probably the cloud check of N-019); in run '45' it did use a full core
+- not known: whether a file read ahead from the snapshot is then let through at once for wimlib; test this first
+- wimlib 1.14.5 makes the snapshot without GatherWriterMetadata and BackupComplete (src/win32_vss.c), restic calls both (internal/fs/vss_windows.go). An own snapshot in Rust would give both: SQL Server takes part, and the path of the snapshot is known, so files can be read ahead. That wimlib takes a snapshot path as its source is not documented (a link to a folder is)
+- an exclusion of the process can be added with Add-MpPreference -ExclusionProcess <full path>; tamper protection guards only exclusions managed by an organisation. If built: off by default, on the user's choice, removed by the uninstaller
+- proposed to the user, not decided
+- tags: performance, defender, vss, sql, restic
+
+### N-022 · 2026-12-29 · Trial of an own VSS snapshot: SQL Server takes part, wimlib reads its path, files opened ahead go 2.3 to 3 times faster
+- a small trial program (now src/vss.rs), run elevated from the Claude app on 2026-12-29 09:35; no crate needed, the methods are called by their number in vsbackup.h; CoInitializeSecurity with level 6 and 3 was enough for the writers
+- writers: SqlServerWriter without failure; events 3197 and 3198, frozen 0.38 s, noted in msdb as copy-only, so the chain of the user's backups is untouched. TimeIran was left out: auto close, it was shut down cleanly. The whole snapshot took 4.3 s, 2.3 s of it GatherWriterMetadata
+- wimlib takes \\?\GLOBALROOT\Device\HarddiskVolumeShadowCopyN\... as a source in --source-list; no link needed
+- 6 groups of 12 fresh exe and dll files (216-292 MB): wimlib alone 16.9 and 26.2 s (together 11.8 MB/s); opened ahead on 8 threads (open and read 64 KB), then wimlib 6.1 and 7.4 s (35 MB/s); both at once 7.3 and 9.8 s (27 MB/s). After opening ahead wimlib needed only 0.5 s for a group: Defender remembers the files of a snapshot
+- all images passed verify; TimexAW from the snapshot: 46,965 pages in use, none bad
+- not tried: hundreds of thousands of files (how long Defender remembers), more than 8 threads, several drives in one set, WinPE, cancelling half-way, a database under load
+- tags: vss, sql, defender, performance, wimlib
+
+### N-023 · 2026-12-29 · Own snapshot against wimlib's: 2.5 times faster on files Defender knows; an idle SQL Server database is stored again every time
+- D:\DelphiOutPut\Exe\TimexAW\Debug (507 files, 3.07 GB, live database), in turns, to C, no verify: new 10.8 and 10.0 s, 0.2.0 28.0 and 25.0 s. Names, attributes and hashes of all files were the same in both
+- D:\Delphi_Source (21,611 files, 7.9 GB): 70 s; 0.2.0 had taken 664 s for reading at first and 347 s the second time, on the same morning, so not a comparison in turns
+- a snapshot that SQL Server takes part in changes the mdf and ldf even if nobody uses the database (a new hash at every new run, none at wimlib's own snapshot). wimlib stores whole files once, so every backup holds the database anew: 115 MB for the 809 MB of TimexAW. The daily Acronis job does the same to the files
+- freezing all 15 databases of C and D together took 0.9 s; a folder on two drives is one moment
+- tags: vss, sql, performance, defender

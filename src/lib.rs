@@ -8,6 +8,7 @@ pub mod disk;
 mod media;
 mod rescue;
 mod restore;
+mod vss;
 pub mod wim;
 
 use anyhow::{Context, Result, bail};

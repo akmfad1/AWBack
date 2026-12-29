@@ -72,6 +72,7 @@ try {
     $lock = [IO.File]::Open("${s}:\b\locked.db", 'Open', 'ReadWrite', 'None')
     Invoke-Exe (@('backup') + $plan + '--keep=1', '--compact')
     Assert-That 'folder backup with an open file' ($code -eq 0 -and (Test-Path $wim))
+    Assert-That 'the snapshot is our own, with SQL Server' ($out -notmatch 'WARNING: (?!.*same physical disk)')
     $size1 = (Get-Item $wim).Length
     Invoke-Exe @('extract', $wim, '--index=1', "--to=$Work\out", "\$s")
     $files = (Get-ChildItem "$Work\out" -Recurse -File | ForEach-Object { $_.FullName.Substring("$Work\out\".Length) } | Sort-Object) -join '|'

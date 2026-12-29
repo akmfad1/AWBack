@@ -1,4 +1,4 @@
-use crate::{BackupArgs, Compression, Event, When, cloud, confirm_erase, disk, drive_of, quietly, tool, wim};
+use crate::{BackupArgs, Compression, Event, When, cloud, confirm_erase, disk, drive_of, quietly, tool, vss, wim};
 use anyhow::{Context, Error, Result, bail};
 use clap::ValueEnum;
 use std::ffi::OsString;
@@ -259,12 +259,24 @@ fn create(args: &BackupArgs) -> Result<String> {
     let size_before = size();
     let name = now();
     let exclusions = TempFile::new("exclusions.txt", exclusions(args)?)?;
-    let list = TempFile::new("folders.txt", source_list(&args.folder)?)?;
+    let sources = if args.folder.is_empty() {
+        vec![PathBuf::from(format!(r"{}:\", args.source))]
+    } else {
+        args.folder.iter().map(|folder| Ok(full_path(folder)?.into())).collect::<Result<_>>()?
+    };
+    let snapshot = vss::Snapshot::new(&sources)
+        .inspect_err(|e| println!("WARNING: {e:#}. wimlib makes the snapshot; databases are saved as after a power cut."))
+        .ok();
+    let read_from = match &snapshot {
+        Some(snapshot) => sources.iter().map(|path| snapshot.path(path)).collect::<Result<Vec<_>>>()?,
+        None => sources.clone(),
+    };
+    let list = TempFile::new("folders.txt", source_list(&sources, &read_from))?;
 
     let capture = |command: &str, file: &Path, options: &[&str]| {
         let mut line: Vec<OsString> = vec![command.into()];
         if args.folder.is_empty() {
-            line.extend([format!(r"{}:\", args.source).into(), file.into(), name.clone().into()]);
+            line.extend([read_from[0].clone().into(), file.into(), name.clone().into()]);
             line.push(format!("{}: of {computer}", args.source).into());
         } else {
             line.extend([list.0.clone().into(), file.into(), name.clone().into()]);
@@ -272,9 +284,20 @@ fn create(args: &BackupArgs) -> Result<String> {
         }
         // --norpfix keeps link targets as they are. Otherwise links to C: would point to whatever letter
         // the drive has in WinPE while restoring.
-        line.extend(["--snapshot", "--norpfix"].iter().chain(options).map(OsString::from));
+        line.extend(["--norpfix"].iter().chain(options).map(OsString::from));
         line.push(format!("--config={}", exclusions.0.display()).into());
-        wim::run(&line)?;
+        if snapshot.is_some() {
+            let on_hard_disk = |path: &Path| {
+                let place = drive_of(path).ok().flatten().and_then(|letter| disk::find_volume(letter).ok()?.place);
+                place.is_some_and(|place| disk::has_a_head(place.0))
+            };
+            let ahead = sources.iter().zip(&read_from).filter(|(path, _)| !on_hard_disk(path)).map(|(_, from)| from.clone());
+            vss::with_files_opened_ahead(ahead.collect(), || wim::run(&line))?;
+        } else {
+            line.push("--snapshot".into());
+            wim::run(&line)?;
+        }
+        drop(snapshot);
         if args.no_verify { Ok(()) } else { wim::verify(file) }
     };
     if image.exists() {
@@ -362,14 +385,12 @@ fn full_path(path: &Path) -> Result<String> {
     Ok(absolute(path)?.display().to_string().trim_end_matches('\\').to_string())
 }
 
-/// Folders for wimlib's --source-list; D:\a\b becomes \D\a\b in the backup.
-fn source_list(folders: &[PathBuf]) -> Result<String> {
-    let mut list = String::new();
-    for folder in folders {
-        let path = full_path(folder)?;
-        list += &format!("\"{path}\" \"\\{}\"\n", path.replacen(':', "", 1));
-    }
-    Ok(list)
+/// Folders for wimlib's --source-list and where to read them from; D:\a\b becomes \D\a\b in the backup.
+fn source_list(folders: &[PathBuf], read_from: &[PathBuf]) -> String {
+    let line = |(folder, from): (&PathBuf, &PathBuf)| {
+        format!("\"{}\" \"\\{}\"\n", from.display(), folder.display().to_string().replacen(':', "", 1))
+    };
+    folders.iter().zip(read_from).map(line).collect()
 }
 
 /// wimlib's list of what to leave out. Its paths start at the folder being read and count for every
@@ -898,8 +919,8 @@ mod tests {
 
     #[test]
     fn folders_keep_their_drive_in_the_backup() {
-        let list = source_list(&[r"D:\a b\".into(), r"C:\c".into()]).unwrap();
-        assert_eq!(list, "\"D:\\a b\" \"\\D\\a b\"\n\"C:\\c\" \"\\C\\c\"\n");
+        let list = source_list(&[r"D:\a b".into(), r"C:\c".into()], &[r"\\?\X\a b".into(), r"C:\c".into()]);
+        assert_eq!(list, "\"\\\\?\\X\\a b\" \"\\D\\a b\"\n\"C:\\c\" \"\\C\\c\"\n");
     }
 
     #[test]

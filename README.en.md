@@ -137,7 +137,7 @@ versions and its schedule **for good**, and asks for the word `DELETE` first:
 - The whole file is checked after every backup (`--no-verify` skips this). An old version is deleted only after a successful check.
 - Deleting an old version does not free its space at once; `compact` does, and needs as much free space as the file itself meanwhile.
 - Every run reads all files, so that changes in open files (such as databases) are not missed. Windows Defender scans every file as it is read, which
-  takes most of the time; for a run at night this does not matter.
+  takes most of the time; this is why the files of an SSD are opened ahead, eight at a time.
 - The result of every run is written to `C:\ProgramData\AWBack\AWBack.log` and next to the backup file, so it is recorded even if the backup
   disk is not connected.
 - If a scheduled backup fails, the program shows a message; for failures in a row, once a day.
@@ -233,7 +233,8 @@ Drive letters in WinPE may differ from those in Windows; look at the name and si
   In Windows, a backup on connecting the disk is made only if auto-unlock is on for that disk.
 - A BitLocker drive is not encrypted after a restore; turn BitLocker on again.
 - Restoring to a whole disk does not make the Recovery partition of Windows.
-- SQL Server databases are saved as after a sudden power cut; use `--before` to take their own backup as well.
+- SQL Server is told before the files are read and holds its databases ready for a moment. If that fails, a warning is printed and they are saved
+  as after a sudden power cut; use `--before` to take an own backup of an important database as well. Other databases (such as MySQL) are not told.
 
 ## Building and testing
 

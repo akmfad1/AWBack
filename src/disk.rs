@@ -162,6 +162,14 @@ fn read_disk(number: u32) -> Option<Disk> {
     Some(disk)
 }
 
+/// True for a hard disk, whose head has to move for every file; false for an SSD or if the disk does not tell.
+pub fn has_a_head(number: u32) -> bool {
+    let query = [StorageDeviceSeekPenaltyProperty as u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let answer = Device::open(&format!(r"\\.\PhysicalDrive{number}")).and_then(|d| d.query(IOCTL_STORAGE_QUERY_PROPERTY, &query));
+    // IncursSeekPenalty comes after the version and the size of the answer.
+    answer.is_some_and(|answer| answer[1] & 0xff != 0)
+}
+
 fn guid_bytes(g: &windows_sys::core::GUID) -> [u8; 16] {
     let mut b = [0; 16];
     b[..4].copy_from_slice(&g.data1.to_le_bytes());
