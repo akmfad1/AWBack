@@ -2,16 +2,18 @@
 Updated: 2026-12-29 · by: Claude Opus 5.6
 
 ## Active task
-Speed of a backup of the whole drive C: Defender was the cause (I-014, N-037). With AWBack.exe and wimlib-imagex.exe excluded it runs at the full
-speed of drive E. The run of 19:36 failed after 91 minutes on a file that is only on the phone (I-015); such files are left out now, tried with a
-snapshot, committed and installed (still called 0.3.1, not pushed).
+None. The whole drive C is backed up: 175.72 GB in 87 minutes, a little smaller and as fast as Acronis (N-038); I-014 closed. The build with I-015
+is installed, still called 0.3.1, not pushed or released. I-016 (an unreadable file no longer ends a backup) is done and tried with small snapshots;
+built into `dist` with its installer, but not installed; committed (00f68ac). The new texts of the window were not looked at in the window.
 
 First:
-1. The user runs the whole drive C again. When it is good: close I-014 and compare with Acronis (185.35 GB in 89 minutes, N-036).
-2. After that run the user removes the exclusions, both in one command as administrator:
+1. The user removes the exclusions in Defender (still set on 2026-12-29 23:20), both in one command as administrator:
    `Remove-MpPreference -ExclusionProcess "C:\Program Files\AWBack\AWBack.exe","C:\Program Files\AWBack\wimlib\wimlib-imagex.exe"`
-3. I-016: one unreadable file must not end a backup. Proposed to the user for after that run.
-4. `test/e2e.ps1` and `test/e2e-folders.ps1` not run since the changes of 2026-12-29 (unit tests 20/20). `E:\AWBack-test` can be deleted.
+   Without them the next backup of the whole drive is slow again (I-014), see the switch below.
+2. The new file `E:\WinBackUP\AK1NUC-NUC2Win.wim` was not checked as a whole (the plan has no check at the end) and never restored. The user wants
+   the check later (75 to 80 minutes, only reads).
+3. The user installs `dist\AWBack-setup.exe` (close the window first).
+4. `test/e2e.ps1` and `test/e2e-folders.ps1` not run since the changes of 2026-12-29 (unit tests 21/21). `E:\AWBack-test` can be deleted.
 
 ## Next steps
 1. A switch in the settings, off by default, that sets and removes both exclusions in one step and says what is no longer checked; removed with
@@ -45,7 +47,7 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 - Public repo `akmfad1/AWBack`, MIT; `dist` is not in git. Drive D is nearly full: `CARGO_TARGET_DIR` on C if needed.
 
 <!-- auto:begin (handoff.py sync) -->
-**Open issues:** I-014 A backup of the whole drive C still writes next to nothing in the first 13 minutes, although files are opened ahead (D-035), I-016 Any file that wimlib cannot read still ends a backup of hours, and its name is not in the log
-**Git:** main · cdb9ada 2026-12-29 Files that are only online (OneDrive, a phone) are left out instead o… · 5 uncommitted
-**Last log entry:** 2026-12-29 21:23 · main@cdb9ada · I-015 fixed and tried with a snapshot; the changes of the day committed; I-016 for other unreadable files
+**Open issues:** none
+**Git:** main · 00f68ac 2026-12-29 A file that cannot be read is left out and named instead of ending th… · 4 uncommitted
+**Last log entry:** 2026-12-29 23:32 · main@2682f11 · I-016 fixed: unreadable files are found, left out and named; tried with real snapshots; not committed
 <!-- auto:end -->

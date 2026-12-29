@@ -252,3 +252,17 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - to check an exclusion without administrator before a long run: let the excluded wimlib-imagex.exe capture about 600 files that nobody has opened today (packages in a node_modules under D:\NextJS_Source): over 900 files a second it works, under 100 it does not. Set and removed exclusions are events 5007 in 'Microsoft-Windows-Windows Defender/Operational'; Get-MpPreference shows them only to an administrator
 - the new progress page was seen by the user in the real window at 33 %: time line, speed and chart are right
 - tags: performance, defender, backup, test
+
+### N-038 · 2026-12-29 · First complete backup of the whole drive C: 175.72 GB in 87 minutes, against 185.35 GB and about 89 minutes of Acronis
+- 2026-12-29, installed build with I-015, plan NUC2Win, C to E:\WinBackUP\AK1NUC-NUC2Win.wim, both programs excluded in Defender. Image of 21:24:08, end 22:51:04; log: OK, 5215 s, data 446085576724, added 188680542508
+- 188,680,542,508 bytes = 175.72 GB, 42 % of 415.45 GB; 2,302,356 files, 539,212 folders; about 36 MB/s written on average
+- Acronis (N-036) also has EFI and Recovery in its file, and its 89 minutes are reckoned without the cancel
+- looked at: the file list reads, the registry files and boot files are in it, ntoskrnl.exe and winload.efi taken out of it are the same as those of the running Windows (SHA-1). Not done: a check of the whole file (wimlib verify), a restore
+- tags: performance, acronis, backup
+
+### N-039 · 2026-12-29 · Unreadable files (I-016): why the files are read again, what is not covered, how to make such a file for a test
+- wimlib writes names to a pipe with ? for every letter that is not ASCII, so its message cannot be used to find a Persian file; it also names only the first bad file
+- not covered, the backup fails as before: a bad file that an administrator may not open; the same path in two folders of one backup; no snapshot of our own (wimlib makes it); a second kind of failure in the second run
+- cost: a run with such a file takes the first try, one reading of all files and a whole second try, every time, until the file is excluded in the plan (one folder or a drive) or repaired
+- test without administrator: File::lock on a second handle makes reading fail (unit test in vss.rs). In a snapshot locks are gone: make a placeholder without a provider with cldapi.dll (CfRegisterSyncRoot with hydration FULL and population ALWAYS_FULL, CfCreatePlaceholders); reading it in the snapshot gives c000cf0c as in I-015, and it is not in SyncRootManager, so online_only does not see it. CfUnregisterSyncRoot afterwards
+- tags: backup, wimlib, reliability, test

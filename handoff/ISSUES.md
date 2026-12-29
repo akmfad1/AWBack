@@ -80,7 +80,7 @@ Format: `### I-NNN · date · open|fixed · title`, then symptom / cause / tried
 ### I-013 · 2026-12-29 · fixed · Copies deleted by hand in the storage: the window showed restic 'repository does not exist' (exit 10) for ever
 - fix (2026-12-29): restic exit 10 means an empty list; send runs init again first. Tried with a local repository through copies_in, create_if_gone and remove
 
-### I-014 · 2026-12-29 · open · A backup of the whole drive C still writes next to nothing in the first 13 minutes, although files are opened ahead (D-035)
+### I-014 · 2026-12-29 · fixed · A backup of the whole drive C still writes next to nothing in the first 13 minutes, although files are opened ahead (D-035)
 - seen 2026-12-29 18:58, the installed build of 17:43: 848,000 files opened by 19:11:45 at about 1,000 a second, wimlib only 126 to 330 reads a second and 20 MB written, E idle 99 %; Defender 8 to 14.5 cores, whole CPU up to 89 %
 - cause: Defender forgets. Small files in the snapshot that were opened ahead minutes before took 14 ms again (97 of 100), 0.15 ms at once afterwards and still 30 s later. The drive has about 2.7 million files, 690,000 of them up to 700 bytes, so everything opened ahead is forgotten before wimlib comes to it
 - how long it remembers: after 40 and 80 s still 98 to 100 of 100 files, longer not measured (the test was ended for the cancel); minutes later nearly none. Opening by file number, as wimlib does, uses the same memory as opening by path
@@ -94,6 +94,7 @@ Format: `### I-NNN · date · open|fixed · title`, then symptom / cause / tried
 - both programs have to be excluded: AWBack.exe alone leaves wimlib slow, wimlib alone leaves Defender busy with the files opened ahead
 - tried: D-035 (order of wimlib, 16 threads). Right for folders of 10,000 to 17,000 files, wrong for a whole drive; it also makes the PC slower (Defender 14 cores)
 - tags: performance, defender, vss, wimlib
+- fix (2026-12-29): Both programs excluded in Defender in one command (N-037); the whole drive C then took 5,215 s = 87 minutes (N-038). Without the exclusion it is still slow: the switch for it is proposed in STATE
 
 ### I-015 · 2026-12-29 · fixed · The backup of the whole drive C failed after 91 minutes: one file could not be read, and everything was lost
 - 2026-12-29 19:36:34 to 21:07:21, log: 'NUC2Win: FAILED: wimlib capture failed (exit code: 50)'. 50 is 'Could not read data from a file' (asked libwim itself)
@@ -109,8 +110,9 @@ Format: `### I-NNN · date · open|fixed · title`, then symptom / cause / tried
 - fix (2026-12-29): online_only in backup.rs leaves out files that are only online. Tried with a real snapshot 21:21: backup of C:\Users\Amir\CrossDevice OK in 4 s, its 16 local files are in it, none of the 6,595. The whole drive C not run again yet; any other unreadable file: I-016
 - commit: cdb9ada
 
-### I-016 · 2026-12-29 · open · Any file that wimlib cannot read still ends a backup of hours, and its name is not in the log
+### I-016 · 2026-12-29 · fixed · Any file that wimlib cannot read still ends a backup of hours, and its name is not in the log
 - seen with I-015: 91 minutes lost for one file; files that are only online are solved, any other cause (bad place on the disk, locked by a driver) is not
 - to do: put the last lines of wimlib into AWBack.log; leave the file out and say so instead of failing. wimlib has no option for it; see also N-035
 - many single online files between local ones make a long exclusion list, which wimlib compares with every file: speed not measured
 - tags: backup, wimlib, reliability
+- fix (2026-12-29): After exit code 47 or 50 of wimlib, vss::unreadable reads all files of the same snapshot, the ones that fail go onto the exclusion list and wimlib starts again once. Output, log (', left out N: paths', the first 5) and window name them; the last 5 messages of wimlib are in the error and so in the log. Tried with real snapshots 2026-12-29 23:29: new file, append, two folders. Limits: N-039
