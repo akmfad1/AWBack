@@ -10,8 +10,8 @@ READMEs and all pictures are of the new version. 0.3.0 is released (2026-12-29, 
 The installed copy and the rescue USB of the user are of acf71f7 (from the ADK): both work.
 
 ## Next steps
-0. 0.3.1 is built into `dist` (not committed, not released): copies removed by hand in the storage no longer give `repository does not exist`,
-   and a copy can be removed (`cloud delete`, a button beside each copy). The user tries both with the real S3; then commit and release.
+0. 0.3.1 is released (2026-12-29, tag v0.3.1). The user installs it and tries the emptied storage and `cloud delete` with the real S3.
+   The draft 517 still links 0.3.0 (asked the user whether to change it).
 1. The user reads and publishes the post on amirweb.me (draft 517; local copy `docs/blog/awback-intro.md`, not in git). A PATCH of its markdown
    drops the picture captions unless they are sent as image titles.
 2. The user installs the new build, makes the rescue USB again and tries it on a real computer with Secure Boot.
@@ -41,6 +41,6 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 9b97747 2026-12-29 Notes: 0.3.0 released · 12 uncommitted
-**Last log entry:** 2026-12-29 14:58 · main@9b97747 · Cloud: removed storage is started again, copies can be removed (cloud delete + button); 0.3.1 built, not committed
+**Git:** main · 0fb0f67 2026-12-29 0.3.1: remove copies from the cloud; a storage emptied by hand is sta… · 2 uncommitted
+**Last log entry:** 2026-12-29 14:59 · main@0fb0f67 · 0.3.1 released on GitHub
 <!-- auto:end -->
