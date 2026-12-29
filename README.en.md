@@ -172,6 +172,7 @@ installer, or press “Download the cloud tools” on that page later. They come
 .\AWBack.exe cloud send F:\Backup\PC-C.wim
 .\AWBack.exe cloud list
 .\AWBack.exe cloud get 1a2b3c4d --to D:\Restore
+.\AWBack.exe cloud delete 1a2b3c4d
 ```
 
 - **Write the password for the copies down somewhere outside this computer.** The data is encrypted with it before it is sent; without it nobody can open the copies.

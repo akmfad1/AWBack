@@ -582,6 +582,7 @@ const JOBS = {
   disconnect: [t`در حال قطع کردن فضای ابری`, t`فضای ابری قطع شد. نسخه‌های آن سر جایشان هستند.`, t`فضای ابری قطع نشد.`],
   send: [t`در حال ارسال به ابر`, t`نسخه ابری کامل است.`, t`به ابر فرستاده نشد.`],
   get: [t`در حال دریافت از ابر`, t`فایل پشتیبان دریافت شد.`, t`فایل پشتیبان دریافت نشد. اگر دوباره همین پوشه را انتخاب کنید، از همان‌جا ادامه می‌دهد.`],
+  forget: [t`در حال حذف نسخه ابری`, t`نسخه ابری حذف شد.`, t`نسخه ابری حذف نشد.`],
   iso: [t`در حال ساخت فایل ISO نجات`, t`فایل ISO آماده است. یک بار با آن رایانه یا ماشین مجازی را روشن کنید تا مطمئن شوید.`, t`فایل ISO ساخته نشد.`],
 };
 
@@ -1373,6 +1374,10 @@ async function renderCopies(kinds, { kind, place, options }) {
         closeApp();
         show("home");
         start({ kind: "get", id: copy.id, to, cloud: kind });
+      }), quiet(t`حذف…`, async () => {
+        const sure = await ask({ title: t`این نسخه ابری حذف شود؟`, ok: t`حذف شود`, danger: true,
+          text: t`نسخه ${when(timeOf(copy.time))} فایل «${copy.name}» از فضای ابری پاک می‌شود و برنمی‌گردد. فایل پشتیبان روی این رایانه دست نمی‌خورد.` });
+        if (sure) start({ kind: "forget", id: copy.id, cloud: kind }, findCloud);
       }))));
     if (!copies.length) list.replaceChildren(element("li", { textContent: t`هنوز نسخه‌ای در ابر نیست.` }));
   } catch (error) {

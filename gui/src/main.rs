@@ -362,6 +362,8 @@ enum Job {
     Disconnect { cloud: String },
     Send { image: PathBuf, clouds: Vec<String> },
     Get { id: String, to: PathBuf, cloud: String },
+    /// Removes one copy from the cloud.
+    Forget { id: String, cloud: String },
 }
 
 impl Job {
@@ -421,6 +423,7 @@ impl Job {
                 list
             }
             Job::Get { id, to, cloud } => args(&[&"cloud", &"get", id, &"--to", to, &"--cloud", cloud]),
+            Job::Forget { id, cloud } => args(&[&"cloud", &"delete", id, &"--cloud", cloud]),
         };
         Ok((list, answer))
     }

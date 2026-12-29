@@ -166,6 +166,7 @@
 .\AWBack.exe cloud send F:\Backup\PC-C.wim
 .\AWBack.exe cloud list
 .\AWBack.exe cloud get 1a2b3c4d --to D:\Restore
+.\AWBack.exe cloud delete 1a2b3c4d
 ```
 
 - **رمز نسخه‌ها را بیرون از این رایانه یادداشت کنید.** داده پیش از ارسال با آن رمزنگاری می‌شود و اگر گم شود، نسخه ابری باز نمی‌شود.

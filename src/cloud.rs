@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::LocalFree;
@@ -82,6 +82,13 @@ pub enum CloudCmd {
         #[command(flatten)]
         only: Only,
     },
+    /// Remove one copy from the cloud; the image file on this computer stays
+    Delete {
+        /// Id from `cloud list`
+        id: String,
+        #[command(flatten)]
+        only: Only,
+    },
 }
 
 /// Kinds of storage. One of each can be connected.
@@ -148,6 +155,7 @@ pub fn run(command: &CloudCmd) -> Result<()> {
             Ok(())
         }
         CloudCmd::Get { id, to, only } => get(id, to, &only.cloud),
+        CloudCmd::Delete { id, only } => delete(id, &only.cloud),
     }
 }
 
@@ -360,9 +368,15 @@ fn follow(command: &mut Command, progress: impl Fn(&Value)) -> Result<Value> {
     Ok(summary)
 }
 
+/// Exit code of restic when there is no repository at the address.
+const GONE: i32 = 10;
+
 /// The answer of a short restic command.
 fn answer(command: &mut Command) -> Result<Vec<u8>> {
-    let out = command.output().context("could not start restic")?;
+    succeeded(command.output().context("could not start restic")?)
+}
+
+fn succeeded(out: Output) -> Result<Vec<u8>> {
     match out.status.code() {
         Some(0) => Ok(out.stdout),
         Some(12) => bail!("wrong password for the copies in this storage"),
@@ -422,7 +436,7 @@ fn connect(storage: &Storage) -> Result<()> {
     let found = open.wait_with_output()?;
     match found.status.code() {
         Some(0) => println!("The storage already holds copies made with this password."),
-        Some(10) => drop(answer(&mut restic(&settings, &["init"])?)?),
+        Some(GONE) => drop(answer(&mut restic(&settings, &["init"])?)?),
         Some(12) => bail!("the storage already holds copies made with another password"),
         _ => bail!("{}", String::from_utf8_lossy(&found.stderr).trim()),
     }
@@ -467,8 +481,22 @@ pub fn copies(kind: &str) -> Result<Vec<Copy>> {
 }
 
 fn copies_in(settings: &Settings) -> Result<Vec<Copy>> {
-    let list = answer(&mut restic(settings, &["snapshots", "--json", "--no-lock"])?)?;
-    parse_copies(&serde_json::from_slice(&list)?)
+    let out = restic(settings, &["snapshots", "--json", "--no-lock"])?.output().context("could not start restic")?;
+    // Removed by hand in the storage: there is nothing in it.
+    if out.status.code() == Some(GONE) {
+        return Ok(Vec::new());
+    }
+    parse_copies(&serde_json::from_slice(&succeeded(out)?)?)
+}
+
+/// Makes the place of the copies again when it was removed by hand in the storage.
+fn create_if_gone(settings: &Settings) -> Result<()> {
+    let out = restic(settings, &["cat", "config"])?.output().context("could not start restic")?;
+    if out.status.code() == Some(GONE) {
+        println!("The storage holds no copies any more; it is started again.");
+        answer(&mut restic(settings, &["init"])?)?;
+    }
+    Ok(())
 }
 
 fn parse_copies(list: &Value) -> Result<Vec<Copy>> {
@@ -517,6 +545,7 @@ fn send_to(kind: &str, image: &Path) -> Result<u64> {
     let source = source.with_context(|| format!("cannot read {}", image.display()))?;
     let total = source.metadata()?.len();
     backup::show_progress(&title, 0, total);
+    create_if_gone(&settings)?;
     // Given a path, restic would keep it with the copy and build all its folders again on the way back.
     let mut command = restic(&settings, &["backup", "--json", "--stdin", "--stdin-filename", &name])?;
     let summary = follow(command.stdin(source), |status| {
@@ -537,12 +566,11 @@ fn tidy(settings: &Settings, name: &str) -> Result<()> {
         return Ok(());
     }
     println!("Removing old copies from the cloud...");
-    // Only locks of runs that were killed go.
-    answer(&mut restic(settings, &["unlock"])?)?;
-    answer(restic(settings, &["forget", "--prune"])?.args(old)).map(drop)
+    remove(settings, &old)
 }
 
-fn get(id: &str, to: &Path, clouds: &[String]) -> Result<()> {
+/// The storage that holds this copy, and the copy.
+fn find(id: &str, clouds: &[String]) -> Result<(Settings, Copy)> {
     let mut found = None;
     for kind in chosen(clouds)? {
         let settings = load(&kind)?;
@@ -551,7 +579,25 @@ fn get(id: &str, to: &Path, clouds: &[String]) -> Result<()> {
             break;
         }
     }
-    let (settings, copy) = found.with_context(|| format!("there is no copy {id} in the cloud"))?;
+    found.with_context(|| format!("there is no copy {id} in the cloud"))
+}
+
+/// Frees the space of one copy too; what other copies share with it stays.
+fn remove(settings: &Settings, ids: &[&str]) -> Result<()> {
+    // Only locks of runs that were killed go.
+    answer(&mut restic(settings, &["unlock"])?)?;
+    answer(restic(settings, &["forget", "--prune"])?.args(ids)).map(drop)
+}
+
+fn delete(id: &str, clouds: &[String]) -> Result<()> {
+    let (settings, copy) = find(id, clouds)?;
+    remove(&settings, &[&copy.id])?;
+    println!("The copy of {} from {} is removed", copy.name, copy.time);
+    Ok(())
+}
+
+fn get(id: &str, to: &Path, clouds: &[String]) -> Result<()> {
+    let (settings, copy) = find(id, clouds)?;
     let target = to.join(&copy.name);
     if target.exists() {
         bail!("{} already exists; choose another folder", target.display());

@@ -76,3 +76,6 @@ Format: `### I-NNN · date · open|fixed · title`, then symptom / cause / tried
 - tried: N-001 blamed the Claude app; it is the same in a scheduled task outside of it
 - tags: restore, bcdboot, secure boot
 - fix (2026-12-29): restore.rs tries again with /offline, which takes the files that the restored Windows has; the first error is shown if that fails too. e2e.ps1 24/24, and a whole disk restored in WinRE
+
+### I-013 · 2026-12-29 · fixed · Copies deleted by hand in the storage: the window showed restic 'repository does not exist' (exit 10) for ever
+- fix (2026-12-29): restic exit 10 means an empty list; send runs init again first. Tried with a local repository through copies_in, create_if_gone and remove
