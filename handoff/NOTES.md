@@ -64,6 +64,7 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 ### N-012 · 2026-12-28 · Texts of the window and pictures of the README
 - after changing any Persian text run 'node test/lang.mjs'; it lists texts without a translation or without the tag t
 - the pictures in docs/images (fa and en, 1160x740 at 1.5) were made in headless Chrome over CDP with a made-up window.__TAURI__, so no real names are in them (the stub also needs app.getVersion, clouds, cloud_tools and cloud_copies; the cloud page is openApp('copy')); rescue-*.png come from 'AWBack rescue [--english]' with a made-up WIM, taken with PrintWindow
+- the script of the pictures: shots.mjs and cdp.mjs, last used from %TEMP%\claude\s\212494187852\scratchpad\shots
 - the fonts of the rescue window have no curly quotes
 - tags: gui, language, docs, test
 

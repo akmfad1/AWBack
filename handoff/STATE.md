@@ -10,8 +10,9 @@ READMEs and all pictures are of the new version. `dist` holds the new programs, 
 The installed copy and the rescue USB of the user are of acf71f7 (from the ADK): both work.
 
 ## Next steps
-1. A new release (0.3.0): the newest one is 0.2.0 and has none of the new things. The post on amirweb.me already describes them, so its link and
-   SHA-256 have to change with the release.
+1. A new release (0.3.0): the newest one is 0.2.0 and has none of the new things. The post on amirweb.me (draft 517, text and pictures of
+   2026-12-29; local copy `docs/blog/awback-intro.md`, not in git) already describes them, so its link and SHA-256 have to change with the
+   release, before the user publishes it.
 2. The user installs the new build, makes the rescue USB again and tries it on a real computer with Secure Boot.
 3. Waiting for the user's answer: check of the whole file not after every backup but, say, weekly (N-025; now only on or off, `set-verify`);
    exclusion in Defender (advice: no, the USB 2 link of E sets the pace, N-026).
@@ -39,6 +40,6 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · acf71f7 2026-12-29 Rescue disk: restore or back up, and the user chooses the file · 29 uncommitted
+**Git:** main · 4c1b844 2026-12-29 Rescue USB and ISO from WinRE of the running Windows, without the ADK · 2 uncommitted
 **Last log entry:** 2026-12-29 13:21 · main@acf71f7 · Rescue USB and ISO without the ADK, from WinRE (D-034); Secure Boot and bcdboot fixed (I-011, I-012)
 <!-- auto:end -->
