@@ -196,3 +196,59 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - e2e.ps1 without -Bootable needs bootstr.dll in its small Windows, or bcdboot fails
 - a single disk has to be nvme0:0; as nvme0:1 alone the restored system stops with INACCESSIBLE_BOOT_DEVICE
 - tags: test, vm, winre
+
+### N-031 · 2026-12-29 · First backup of the whole drive C: in the first 9 minutes Defender sets the pace, drive E is idle
+- 2026-12-29 16:52, new file on E (AK1NUC-NUC2Win.wim), measured 16:59-17:02 while it ran: MsMpEng 8.1-8.7 of 22 cores, whole CPU about 52%, C/D idle 77-80%, E idle 95-99%, 13 MB written by wimlib so far
+- the files opened ahead (D-032, 8 threads) went at about 590 a second, 7.5 GB read, 486,000 reads; that is about 14 ms of Defender CPU per file. wimlib itself read about 200 very small files a second (0.3 KB on average)
+- no scheduled Defender scan was running: the load comes from the backup
+- 17:10, after 18 minutes: 941,000 reads and 11.7 GB by the files opened ahead, but wimlib had only done 201,000 reads and written 21 MB; it read 163-210 files a second all the time, about 5 ms each, although a file opened before should take 0.2 ms (N-019). Open question: is its order another one than that of the walk (small files first?), or does Defender hold it up because it is fully busy
+- the user wants to cancel it and run Acronis on the same source and target to compare; total time of this backup not known
+- tags: performance, defender, backup
+
+### N-032 · 2026-12-29 · EFI and Recovery partitions at restore; testing the page with a stand-in backend
+- the backup holds drive C only. One partition: EFI and Recovery of the disk stay, bcdboot writes the boot files anew. Whole disk: a new EFI of 260 MB, MSR and one Windows partition over the rest; no Recovery partition, so 'Reset this PC' and automatic repair are missing, Windows itself does not need it. On the user's PC D is on the same disk as C and would be erased by a whole-disk restore
+- the page can be tried without a build: copy gui/ui, add a script before lang.js that sets window.__TAURI__ and localStorage.plans, serve it with python -m http.server, then call start() and send lines of wimlib to the 'job' listener
+- tags: restore, recovery, gui, test
+
+### N-033 · 2026-12-29 · Why Defender is quiet with Acronis, and what others found (web, 2026-12-29)
+- measured: MsMpEng 8-9 cores during AWBack, 0 to 0.2 % of the CPU during Acronis (start 17:12). But Acronis too had written nothing to E by 17:21: 9 minutes of 'Calculating the data size', one core, about 1.1 GB read from the SSD. It began to write at about 17:24, after 11.5 minutes
+- Acronis while writing (17:24-17:25): 42 MB/s onto E, which is then 99.8 % busy; 103 MB/s read from the SSD, one core, whole CPU 11 %, Defender 0. So E is its limit. wimlib wrote about 30 MB/s onto the same busy disk (N-026): perhaps smaller writes, not looked into. Total time and size of the Acronis backup not known yet
+- a disk image takes the sectors in use, not files (Acronis documentation ATI2025/13778); reading a volume directly passes by the monitoring of the file system (MITRE T1006). That this is why Defender is quiet is our conclusion; no source says it of Defender and Acronis
+- the same trouble elsewhere: restic, 4 GB unchanged, 2.5 min with Defender and 10 s without (forum.restic.net/t/925). There an exclusion of the process restic.exe helped, one of a folder did not
+- a process exclusion leaves out the files that the process opens, not the program itself; Microsoft calls every exclusion a gap in the protection
+- wimlib: its release notes do not mention antivirus or the order of reading; since 1.9.0 it sometimes opens files by inode number
+- in Acronis, choosing C alone takes EFI and Recovery along: both lists show 475.7 GB
+- ways for AWBack: 1. find out with a folder of many small files why wimlib needs 5 ms for each (order, or Defender fully busy); 2. exclusion of the process, only if the user wants it; 3. own reading of blocks: rejected in D-001
+- tags: performance, defender, acronis, wimlib
+
+### N-034 · 2026-12-29 · wimlib and Acronis writing onto E; ideas for more speed
+- Acronis writes in pieces of 3.8 MB and gets 42 MB/s onto E (99.8 % busy), wimlib got about 30 (N-026). wimlib makes 85,000 write calls for 172 MB, about 2 KB each; what reaches the disk after the cache of Windows is not measured
+- tried with E free, 17:46, 480 MB of random data each: 8 KB through the cache 39.3 MB/s, 4 MB direct 41.4, 4 MB through the cache 41.0, 1 MB direct 41.0. So the size of the pieces does not matter: nothing to build there. The 30 MB/s of N-026 are not explained; measure E again in the next run
+- 40 to 42 MB/s is all that E gives on its USB 2 link; Acronis reaches it. Only a USB 3 port or cable, or fewer bytes (compression), makes it faster
+- Acronis cancelled at 17:45 with 51.8 GB written (33 minutes after its start); started again at 17:46 it keeps the file and calculates again
+- tags: performance, usb, acronis, wimlib
+
+### N-035 · 2026-12-29 · Acronis started again after a cancel: calculates 10.5 minutes, then reads what is already stored at 1 GB/s and writes almost nothing
+- 2026-12-29: cancelled at 17:45 with 51.8 GB in the file; started again 17:46, first movement 17:56:30; then 1,000 to 1,100 MB/s from the SSD and 4 to 10 MB/s onto E; 136 GB read by 17:59:24, 1.1 GB written; there it came to new data and slowed down to the pace of E. So it does not go on at a remembered place: it reads everything again and leaves out what the file already has. Defender 0
+- AWBack does the same for a backup that is added to a finished file (D-002), but not after a cancelled first backup: a WIM gets its list of contents only at the end, so NAME.wim.partial cannot be used and is written anew (N-028)
+- idea, not looked into: save the first backup of a drive in several parts that are each finished, so that a cancel or a power cut loses only the last one
+- tags: acronis, cancel, performance
+
+### N-036 · 2026-12-29 · Acronis, whole drive C onto E: 185.35 GB, 89 minutes without the cancel; the figures AWBack is measured against
+- 2026-12-29, EFI, Recovery and C, low priority; its log: 'Operation has succeeded' at 18:55:27
+- file 'E:\My partitions.tibx': 199,020,916,736 bytes = 185.35 GB, 43 % of the 428.7 GB read in the second run (AWBack counts 428 GB for the same drive)
+- first run 17:12:19 to 17:45:56, cancelled with 51.8 GB; second run 17:46:19 to 18:55:25 = 69 minutes. From the first start to the end 103 minutes
+- reckoned for one run without the cancel: 11.5 minutes of calculating + 22 + 56 minutes of writing = about 89 minutes
+- E took 40 to 43 MB/s from beginning to end; Defender about 0; whole CPU about 12 %. My forecast at 18:18 (19:20 to 20:00) was too late: the rest compressed better than the part before it
+- not known: whether the file can be restored; it was not validated
+- tags: performance, acronis, backup
+
+### N-037 · 2026-12-29 · Whole drive C with AWBack and both programs excluded in Defender: course of the run, two slow stretches; how to check an exclusion
+- 2026-12-29, build of 17:43 (0.3.1 with D-035), plan NUC2Win, C to E:\WinBackUP\AK1NUC-NUC2Win.wim, LZX:20, no check at the end. Start 19:36:34, E at full speed (41 MB/s, 99 % busy) from about 19:38:30, two minutes after the start; Acronis needed 11.5
+- written: 5.4 GB at 19:40, 16.8 at 19:50, 43.8 at 20:01, 62.1 at 20:11, 72.2 at 20:15 with 139 of 413 GB done (34 %). Defender about 0.1 core, whole CPU 14 to 25 %
+- slow: 19:41 to 19:50 E got 1 to 29 MB/s, 20:07 to 20:10 4 to 11 MB/s; neither Defender nor the SSD was busy then. Probably many small files, which wimlib reads one after the other; not proven. Acronis had no such stretch
+- forecast at 20:15: end 21:05 to 21:30 (90 to 115 minutes, Acronis 89), 200 to 215 GB (Acronis 185.35)
+- the final figures: last line of C:\ProgramData\AWBack\AWBack.log (seconds, data, added) and the size of the file on E
+- to check an exclusion without administrator before a long run: let the excluded wimlib-imagex.exe capture about 600 files that nobody has opened today (packages in a node_modules under D:\NextJS_Source): over 900 files a second it works, under 100 it does not. Set and removed exclusions are events 5007 in 'Microsoft-Windows-Windows Defender/Operational'; Get-MpPreference shows them only to an administrator
+- the new progress page was seen by the user in the real window at 33 %: time line, speed and chart are right
+- tags: performance, defender, backup, test

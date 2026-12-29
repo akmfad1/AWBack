@@ -215,3 +215,12 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - rejected: silent installation of the ADK (its licence is the user's to accept); shipping a WinPE of our own (not allowed)
 - open: only the boot manager signed with the certificate of 2011 is used. A computer that has revoked it needs bootmgfw_EX.efi of C:\Windows\Boot\EFI_EX and efisys_noprompt_EX.bin of DVD_EX
 - tags: winpe, winre, usb, iso
+
+### D-035 · 2026-12-29 · Files are opened ahead in the order in which wimlib reads them, on up to 16 threads
+- decision: src/vss.rs opens files up to 700 bytes while it walks the folders, notes the place on the disk of all others (disk::place_of, a handle without rights, FSCTL_GET_RETRIEVAL_POINTERS) and opens them sorted by it. 8 to 16 threads, as many as there are cores
+- why: wimlib sorts by the first cluster; files in NTFS's own table have none and come first (seen in the offsets of a WIM, and in cmp_windows_files of its source). Opened folder by folder, wimlib kept coming to files that Defender had not seen: 5 ms for a small one, 10 ms for a larger one, 0.1 ms the second time. That is the 200 files a second of N-031
+- measured on quarters of a node_modules, files not opened before, folders as source: before, wimlib had written nothing after 14 and after 44 s and went on only when everything was opened (18 and 47 s); now it follows directly behind (7 MB after 4 s, 34 MB after 10 s). 16 threads opened 25 to 45 % more files a second than 8
+- the whole drive C, afterwards (I-014): it does NOT help there, because Defender forgets a file after some minutes, and 16 threads keep 14 cores busy. To be decided again: leave it out when the programs are excluded in Defender, and for a whole drive without the exclusion keep only about a minute ahead or go back to 8 threads. Fragmented files come first when the source is folders, here they are opened by their place
+- the total work of Defender stays the same, about 1000 files a second; what is gained is that E is written meanwhile
+- replaces the order and the 8 threads of D-032
+- tags: performance, defender, vss, wimlib
