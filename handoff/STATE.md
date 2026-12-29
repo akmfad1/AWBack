@@ -7,7 +7,7 @@ backup, restore of a whole disk that then started, BitLocker unlocked with the k
 Two bugs found on the way and fixed: I-011 (Secure Boot), I-012 (bcdboot with an older Windows; the bcdboot of the ADK of 2018 is not affected).
 READMEs and all pictures are of the new version. 0.3.0 is released (2026-12-29, tag v0.3.0); 
 
-The installed copy and the rescue USB of the user are of acf71f7 (from the ADK): both work.
+The installed copy and the rescue USB of the user are of b0b97cf (from the ADK): both work.
 
 ## Next steps
 0. 0.3.1 is released (2026-12-29, tag v0.3.1). The user installs it and tries the emptied storage and `cloud delete` with the real S3.
@@ -41,6 +41,6 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · e8ca457 2026-12-29 Notes: 0.3.1 released · 2 uncommitted
-**Last log entry:** 2026-12-29 14:59 · main@e8ca457 · Draft 517 on amirweb.me moved to 0.3.1
+**Git:** main · 9d32d8e 2026-12-29 Notes: the draft links 0.3.1 · 3 uncommitted
+**Last log entry:** 2026-12-29 15:15 · main@9d32d8e · Claude co-author lines removed from the history: new commit ids
 <!-- auto:end -->
