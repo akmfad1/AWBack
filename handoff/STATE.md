@@ -5,12 +5,13 @@ Updated: 2026-12-29 · by: Claude Opus 5.6
 None. The rescue USB and ISO need no ADK any more (D-034): made from WinRE of the running Windows, tried in VMware with Secure Boot: window opens,
 backup, restore of a whole disk that then started, BitLocker unlocked with the key, 2 GB of memory. `test/e2e.ps1` 24/24, unit tests 19/19.
 Two bugs found on the way and fixed: I-011 (Secure Boot), I-012 (bcdboot with an older Windows; the bcdboot of the ADK of 2018 is not affected).
-READMEs and all pictures are of the new version. `dist` holds the new programs, but `dist/AWBack-setup.exe` is still 0.2.0.
+READMEs and all pictures are of the new version. The version is 0.3.0 now (not committed, not released); `dist` holds its programs and `AWBack-setup.exe`
+(SHA-256 `1125df4d4373dca32d87030f477d0d81498ff1fc1745e5daafb5269bed137b18`).
 
 The installed copy and the rescue USB of the user are of acf71f7 (from the ADK): both work.
 
 ## Next steps
-1. A new release (0.3.0): the newest one is 0.2.0 and has none of the new things. The post on amirweb.me (draft 517, text and pictures of
+1. Release 0.3.0, waiting for the user's yes: commit, push, `gh release create v0.3.0`. The newest one is 0.2.0 and has none of the new things. The post on amirweb.me (draft 517, text and pictures of
    2026-12-29; local copy `docs/blog/awback-intro.md`, not in git) already describes them, so its link and SHA-256 have to change with the
    release, before the user publishes it.
 2. The user installs the new build, makes the rescue USB again and tries it on a real computer with Secure Boot.
@@ -40,6 +41,6 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 4c1b844 2026-12-29 Rescue USB and ISO from WinRE of the running Windows, without the ADK · 2 uncommitted
-**Last log entry:** 2026-12-29 13:21 · main@acf71f7 · Rescue USB and ISO without the ADK, from WinRE (D-034); Secure Boot and bcdboot fixed (I-011, I-012)
+**Git:** main · 2f24f47 2026-12-29 Notes: the draft on amirweb.me, next steps · 5 uncommitted
+**Last log entry:** 2026-12-29 14:49 · main@2f24f47 · 0.3.0 built and installer made, unit tests 19/19; release waits for the user
 <!-- auto:end -->
