@@ -146,3 +146,24 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - a snapshot that SQL Server takes part in changes the mdf and ldf even if nobody uses the database (a new hash at every new run, none at wimlib's own snapshot). wimlib stores whole files once, so every backup holds the database anew: 115 MB for the 809 MB of TimexAW. The daily Acronis job does the same to the files
 - freezing all 15 databases of C and D together took 0.9 s; a folder on two drives is one moment
 - tags: vss, sql, performance, defender
+
+### N-024 · 2026-12-29 · The window showed no backups after a test: its data was in the private folder of the Claude app
+- 2026-12-29 09:57: opened from Windows, the installed window had an empty list; no backup file was lost. The list was only in %LOCALAPPDATA%\Packages\Claude_*\LocalCache\Local\ir.awback.gui, last written at 09:49:49, when e2e-folders.ps1 let AWBack-gui show its message
+- cause, not proven: programs started from the Claude app write new files of AppData there while they delete the old ones in the real folder; that message window opened the real list and did so
+- fix: outside the Claude app (its Terminal panel is outside), with the window closed, the folder 'Local Storage\leveldb' was copied back; the data before it is in %LOCALAPPDATA%\ir.awback.gui\leveldb-before-restore-100152
+- e2e-folders.ps1 now gives the window a folder of its own (LOCALAPPDATA and WEBVIEW2_USER_DATA_FOLDER); not run since
+- from the Claude app both folders look like one; look from the Terminal panel to see the real one
+- tags: gui, test, data
+
+### N-025 · 2026-12-29 · Plan '45' again with the own snapshot: 342 s instead of 848; now the check of the file takes most of it
+- 2026-12-29 10:03, from the window, as a second version in the same file on the hard disk E: reading and storing 80 s (809 s in the morning), check about 260 s (40 s in the morning, when the file had just been written and was probably still in memory); 116 MB added, the database
+- not a fair comparison: data already in the file was not compressed and written again; see N-026 for a new file
+- the check read E at 30 MB/s in pieces of 6-29 KB, one after the other. The cause is the USB 2 link of E, not the small pieces (N-026)
+- tags: performance, verify, vss
+
+### N-026 · 2026-12-29 · A new backup with the new build: 271 s instead of 848; the rest is the USB 2 link of drive E
+- 2026-12-29 10:09, plan '45new', same folder as '45' into a new file on E, from the window: storing 247 s (809 s), check 22 s (39 s; both times the file was still in memory). 7.27 GB written, as in the morning. Compared with version 2 of '45': 1927 entries, only the mdf and ldf differ; TimexAW 46,965 pages in use, 0 bad
+- Defender scanned everything again (about 8 cores for the first 75 s) although it had seen the files at 09:02 and 10:03: a new snapshot counts as new files. After that it was idle and E set the pace, about 30 MB/s written, idle 1%
+- drive E (WD30PURX in a USB case, 174c:55aa, UAS) runs at high speed (USB 2) though the device can do USB 3 (IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX_V2). Read without cache: 43 MB/s in pieces of 8 MB, 35 MB/s in pieces of 32 KB
+- so reading the file ahead for the check would gain at most a fifth here: not built. Another port or cable for E gains more
+- tags: performance, usb, defender, vss

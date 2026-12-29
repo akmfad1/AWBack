@@ -2,8 +2,8 @@
 Updated: 2026-12-29 · by: Claude Opus 5.6
 
 ## Active task
-Own VSS snapshot with SQL Server and files opened ahead (D-032): built in, tested and committed, not pushed. `target\release\AWBack.exe` is the tested build; it is
-neither in `dist` (0.2.0 as released) nor in `C:\Program Files\AWBack`, which the user runs. Commits since 7ab5e94 (I-008, I-009, D-031) are not pushed.
+Own VSS snapshot with SQL Server and files opened ahead (D-032): built in, tested and committed, not pushed. The user runs the installed copy in
+`C:\Program Files\AWBack`, which has it since 2026-12-29 (the build before it is `AWBack.exe.bak` there); `dist` still holds 0.2.0 as released. Commits since 7ab5e94 (I-008, I-009, D-031) are not pushed.
 The home pictures of the READMEs still show the old box.
 Version 0.2.0 is the newest on GitHub Releases; a 0.2.1 with these changes is not made.
 
@@ -14,7 +14,7 @@ Version 0.2.0 is the newest on GitHub Releases; a 0.2.1 with these changes is no
 - The day before: several clouds (D-030), settings as a sheet (D-029), cloud copy (D-027), installer (D-028), English (D-026).
 
 ## Next steps
-- Install the new `AWBack.exe`, then let the user repeat plan '45' and compare with 848 s; then the whole drive C.
+- The same folder into a new file took 271 s with the new build (848 s before, N-026). Drive E runs at USB 2 speed: the user tries another port or cable. Then the whole drive C.
 - Introduction of the program for amirweb.me (Persian, features only): a draft in the site's panel; the user publishes it after testing a restore.
   With a new release its download link and SHA-256 change too. Local copy `docs/blog/awback-intro.md`, not in git.
 1. The folder: close Claude and the window, rename `D:\Rust_Source\wimback` to `AWBack`, save each schedule again in the
@@ -29,7 +29,9 @@ Not there yet, on request: runs while nobody is signed in, delay of missed runs,
 several folders, e-mail.
 
 ## Untested / needs the user
-- D-032: a whole drive with hundreds of thousands of files (how long Defender remembers), a source on a hard disk, cancelling half-way, a backup from the window.
+- `test/e2e-folders.ps1` was not run since its window got a data folder of its own (N-024). Before running it close the window; afterwards look from
+  outside the Claude app that the user's list of backups (N1, mypp, 45) is still there.
+- D-032: a whole drive with hundreds of thousands of files (how long Defender remembers), a source on a hard disk, cancelling half-way.
 - Cloud: works with a real S3 (Arvan, 2026-12-28, N-016: 42 MB sent after a backup in 79 s, downloaded in 17 s, identical). Not tried: a real server, Google Drive (also not its editing, which signs in again), a file of hundreds of GB; a scheduled run that sends to the cloud.
 - English: a recovery USB or ISO made by the program itself (needs an administrator; the ISO of the test was put together by hand), the menu
   next to the clock (only that setting it gives no error), the message of a real failed schedule.
@@ -54,6 +56,6 @@ several folders, e-mail.
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · a96c272 2026-12-29 Progress of the rescue USB and the cloud copy; free space of all drives · 12 uncommitted
-**Last log entry:** 2026-12-29 09:55 · main@a96c272 · Own VSS snapshot built into the backup (D-032, N-023)
+**Git:** main · 7704305 2026-12-29 Own VSS snapshot that SQL Server knows about; files opened ahead · 4 uncommitted
+**Last log entry:** 2026-12-29 10:23 · main@7704305 · New build installed and tried by the user; lost list of backups put back (N-024..N-026)
 <!-- auto:end -->

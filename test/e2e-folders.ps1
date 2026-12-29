@@ -23,6 +23,8 @@ function Invoke-Native([string[]]$a) {
     $script:out = (Get-Content "$Work\o.txt", "$Work\e.txt" -Encoding utf8) -join "`n"
     Write-Log "AWBack $line -> $code"
 }
+# The window that shows a message must not open the list of backups of the real one (N-008, N-024).
+$env:LOCALAPPDATA = "$Work\window"; $env:WEBVIEW2_USER_DATA_FOLDER = "$Work\window"
 $vhd = Join-Path $Work 'src.vhd'
 $vhd2 = Join-Path $Work 'other.vhd'
 $task = 'AWBack WbTest'
