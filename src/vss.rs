@@ -4,14 +4,13 @@
 use crate::{disk, drive_of};
 use anyhow::{Context, Result, bail};
 use std::ffi::c_void;
-use std::fs::OpenOptions;
+use std::fs::{File, ReadDir};
 use std::io::Read;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::sync_channel;
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 use windows_sys::Win32::System::Com::{
     COINIT_MULTITHREADED, CoInitializeEx, CoInitializeSecurity, EOAC_NONE, RPC_C_AUTHN_LEVEL_PKT_PRIVACY,
@@ -225,39 +224,59 @@ pub fn with_files_opened_ahead<T>(folders: Vec<PathBuf>, work: impl FnOnce() -> 
     })
 }
 
+/// Files up to this size are mostly in NTFS's own table and have no place of their own on the disk.
+const SMALL: u64 = 700;
+
+/// In the order in which wimlib reads them, or it would come to files that are not open yet: first those without a place
+/// on the disk, then the others by their place.
 fn open_files(mut folders: Vec<PathBuf>, done: &AtomicBool) {
-    let (sender, files) = sync_channel::<PathBuf>(1000);
-    let files = Mutex::new(files);
-    let next = || files.lock().unwrap().recv();
+    let mut entries = None;
+    let walk = std::iter::from_fn(|| loop {
+        let Some(entry) = entries.as_mut().and_then(|entries: &mut ReadDir| entries.next()) else {
+            entries = std::fs::read_dir(folders.pop()?).ok();
+            continue;
+        };
+        let Ok(entry) = entry else { continue };
+        let Ok(found) = entry.metadata() else { continue };
+        // Links lead out of the snapshot, and files that are only in OneDrive would be downloaded.
+        if found.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            continue;
+        }
+        if found.is_dir() {
+            folders.push(entry.path());
+        } else if found.len() > 0 {
+            return Some((found.len(), entry.path()));
+        }
+    });
+    // What cannot be opened is left to wimlib, which reports it.
+    let open = |file: &Path| drop(File::open(file).and_then(|mut file| file.read(&mut [0; 65536])));
+    let others = Mutex::new(vec![]);
+    on_threads(walk, done, |(size, file)| {
+        if size <= SMALL {
+            open(&file);
+        } else {
+            let place = disk::place_of(&file);
+            others.lock().unwrap().push((place, file));
+        }
+    });
+    let mut others = others.into_inner().unwrap();
+    others.sort_unstable();
+    on_threads(others.into_iter(), done, |(_, file)| open(&file));
+}
+
+fn on_threads<T>(items: impl Iterator<Item = T> + Send, done: &AtomicBool, work: impl Fn(T) + Sync) {
+    let items = Mutex::new(items);
+    let next = || if done.load(Relaxed) { None } else { items.lock().unwrap().next() };
+    // Defender keeps a core busy for each of them. 16 opened a third more files a second than 8.
+    let count = std::thread::available_parallelism().map_or(8, |cores| cores.get().clamp(8, 16));
     std::thread::scope(|threads| {
-        for _ in 0..8 {
+        for _ in 0..count {
             threads.spawn(|| {
-                while let Ok(file) = next() {
-                    // What cannot be opened is left to wimlib, which reports it.
-                    if !done.load(Relaxed) && let Ok(mut file) = OpenOptions::new().read(true).open(file) {
-                        let _ = file.read(&mut [0; 65536]);
-                    }
+                while let Some(item) = next() {
+                    work(item);
                 }
             });
         }
-        while let Some(folder) = folders.pop() {
-            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-                if done.load(Relaxed) {
-                    return drop(sender);
-                }
-                let Ok(found) = entry.metadata() else { continue };
-                // Links lead out of the snapshot, and files that are only in OneDrive would be downloaded.
-                if found.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-                    continue;
-                }
-                if found.is_dir() {
-                    folders.push(entry.path());
-                } else {
-                    let _ = sender.send(entry.path());
-                }
-            }
-        }
-        drop(sender);
     });
 }
 
@@ -270,7 +289,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("AWBack-test-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("a/b")).unwrap();
         for i in 0..1500 {
-            std::fs::write(folder.join(format!("a/b/{i}.txt")), "x").unwrap();
+            std::fs::write(folder.join(format!("a/b/{i}.txt")), "x".repeat(i)).unwrap();
         }
         open_files(vec![folder.clone()], &AtomicBool::new(false));
         assert_eq!(with_files_opened_ahead(vec![folder.clone()], || 5), 5);

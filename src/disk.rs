@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use std::ffi::c_void;
+use std::path::Path;
 use std::process::Command;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{CloseHandle, FVE_E_LOCKED_VOLUME, HANDLE, INVALID_HANDLE_VALUE};
@@ -104,6 +105,13 @@ impl Device {
         };
         (ok != 0).then_some(out)
     }
+}
+
+/// Where the data of a file begins on its drive, in clusters; 0 if NTFS keeps it in its own table.
+pub fn place_of(file: &Path) -> u64 {
+    let extents = Device::open(&file.to_string_lossy()).and_then(|file| file.query(FSCTL_GET_RETRIEVAL_POINTERS, &[0; 8]));
+    // RETRIEVAL_POINTERS_BUFFER: number of extents, first cluster in the file, then for each its end in the file and its place.
+    extents.map_or(0, |out| if out[0] as u32 > 0 { out[3] } else { 0 })
 }
 
 pub fn disks() -> Vec<Disk> {
