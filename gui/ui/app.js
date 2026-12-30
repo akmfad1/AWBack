@@ -1295,6 +1295,7 @@ async function renderApp() {
   $("check-version").textContent = t`بررسی نسخه جدید`;
   $("check-version").onclick = checkVersion;
   $("app-logon").checked = await invoke("opens_at_logon");
+  $("app-defender").checked = await invoke("defender_excluded");
 }
 
 async function checkVersion() {
@@ -1419,6 +1420,22 @@ $("app-logon").onchange = async () => {
     await invoke("set_open_at_logon", { on: $("app-logon").checked });
   } catch (error) {
     failed(t`تنظیم ذخیره نشد.`, error);
+  }
+  renderApp();
+};
+$("app-defender").onchange = async () => {
+  const box = $("app-defender");
+  const on = box.checked;
+  const sure = !on || await ask({ title: t`Defender این فایل‌ها را بررسی نکند؟`, ok: t`بررسی نکند`, danger: true,
+    text: t`اگر فایل آلوده‌ای در پشتیبان باشد، هنگام پشتیبان‌گیری و بازیابی دیده نمی‌شود، بلکه وقتی برنامه دیگری آن را باز کند. هر وقت بخواهید همین‌جا خاموشش کنید.` });
+  if (sure) {
+    box.disabled = true;
+    try {
+      await invoke("set_defender_exclusion", { on });
+    } catch (error) {
+      failed(t`تنظیم ذخیره نشد.`, error);
+    }
+    box.disabled = false;
   }
   renderApp();
 };

@@ -224,3 +224,11 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - the total work of Defender stays the same, about 1000 files a second; what is gained is that E is written meanwhile
 - replaces the order and the 8 threads of D-032
 - tags: performance, defender, vss, wimlib
+
+### D-036 · 2026-12-29 · Switch for the exclusions in Windows Defender, in Program settings, General, Speed; off at first
+- decision (the user, 2026-12-29): the window sets and removes the exclusion of AWBack.exe and wimlib-imagex.exe of its own folder (backup::set_defender_exclusion, PowerShell, both in one command) and asks before it is turned on; the uninstaller removes it
+- why: without it a backup of the whole drive C takes hours (I-014, N-037)
+- its state is read from HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\Processes, which only an administrator can read, not kept by AWBack; an exclusion set by hand shows as on
+- rejected: setting it silently or at installation, since files in a backup are then not scanned while they are saved or restored; a command in the CLI (nobody asked)
+- tried 2026-12-29 with a copy in a temporary folder as administrator: on and off in 0.9 s each, the list afterwards as before; the page in the browser with made-up answers. Not tried: the switch in the real window, the uninstaller
+- tags: defender, performance, gui

@@ -1,23 +1,20 @@
 # State
-Updated: 2026-12-29 · by: Claude Opus 5.6
+Updated: 2026-12-30 · by: Claude Opus 5.6
 
 ## Active task
 None. The whole drive C is backed up: 175.72 GB in 87 minutes, a little smaller and as fast as Acronis (N-038); I-014 closed. The build with I-015
 is installed, still called 0.3.1, not pushed or released. I-016 (an unreadable file no longer ends a backup) is done and tried with small snapshots;
-built into `dist` with its installer, but not installed; committed (00f68ac). The new texts of the window were not looked at in the window.
+committed (00f68ac). The build of 2026-12-29 23:43 (I-016 and D-036) is installed since 2026-12-30, the same files as in `dist`. The new texts of the window were not looked at in the window.
 
 First:
-1. The user removes the exclusions in Defender (still set on 2026-12-29 23:20), both in one command as administrator:
-   `Remove-MpPreference -ExclusionProcess "C:\Program Files\AWBack\AWBack.exe","C:\Program Files\AWBack\wimlib\wimlib-imagex.exe"`
-   Without them the next backup of the whole drive is slow again (I-014), see the switch below.
+1. The exclusions in Defender are still set for the installed program (2026-12-29). The new version has a switch for them (D-036, Program settings,
+   General, Speed); the user decides there whether they stay.
 2. The new file `E:\WinBackUP\AK1NUC-NUC2Win.wim` was not checked as a whole (the plan has no check at the end) and never restored. The user wants
    the check later (75 to 80 minutes, only reads).
-3. The user installs `dist\AWBack-setup.exe` (close the window first).
-4. `test/e2e.ps1` and `test/e2e-folders.ps1` not run since the changes of 2026-12-29 (unit tests 21/21). `E:\AWBack-test` can be deleted.
+3. `test/e2e.ps1` and `test/e2e-folders.ps1` not run since the changes of 2026-12-29 (unit tests 21/21 again on 2026-12-30). `E:\AWBack-test` can be deleted.
 
 ## Next steps
-1. A switch in the settings, off by default, that sets and removes both exclusions in one step and says what is no longer checked; removed with
-   the program too. Proposed to the user, no answer yet: ask before building it.
+1. Try in the real window: the switch for Defender, and the texts about files that could not be read; the uninstaller removes the exclusions.
 2. Decide D-035 again (16 threads load the PC when there is no exclusion).
 3. The slow stretches with small files (N-037): find out whether wimlib's single reader is the limit.
 4. Wanted by the user: foretell the end early, as Acronis does at 1.6 %; now only from 2 % on (`remaining` in gui/ui/app.js).
@@ -48,6 +45,6 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 00f68ac 2026-12-29 A file that cannot be read is left out and named instead of ending th… · 4 uncommitted
-**Last log entry:** 2026-12-29 23:32 · main@2682f11 · I-016 fixed: unreadable files are found, left out and named; tried with real snapshots; not committed
+**Git:** main · 21b25cf 2026-12-29 Notes: first complete backup of the whole drive C, unreadable files · 11 uncommitted
+**Last log entry:** 2026-12-29 23:43 · main@21b25cf · Switch for the exclusions in Windows Defender (D-036), tried on and off; I-016 committed
 <!-- auto:end -->

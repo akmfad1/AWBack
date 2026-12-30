@@ -109,6 +109,9 @@ FunctionEnd
 Section Uninstall
   nsExec::ExecToLog `powershell -NoProfile -Command "Get-ScheduledTask 'AWBack*' | Where-Object { $$_.Actions.Execute -like '$INSTDIR\*' } | Unregister-ScheduledTask -Confirm:$$false"`
   Pop $0
+  ; What "Program settings" may have told Windows Defender.
+  nsExec::ExecToLog `powershell -NoProfile -Command "Remove-MpPreference -ExclusionProcess '$INSTDIR\AWBack.exe','$INSTDIR\wimlib\wimlib-imagex.exe'"`
+  Pop $0
   Delete $INSTDIR\AWBack.exe
   Delete $INSTDIR\AWBack-gui.exe
   Delete $INSTDIR\uninstall.exe

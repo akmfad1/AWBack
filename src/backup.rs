@@ -784,6 +784,32 @@ pub fn opens_at_logon() -> bool {
     schtasks(&["/Query", "/TN", WINDOW_TASK]).is_ok()
 }
 
+/// The programs that open the files of a backup. Defender has to leave out both, or it is no faster.
+fn readers() -> Result<[String; 2]> {
+    let programs = [std::env::current_exe()?.with_file_name("AWBack.exe"), wim::dir()?.join("wimlib-imagex.exe")];
+    Ok(programs.map(|program| program.display().to_string()))
+}
+
+/// Called by the window for itself. Defender does not look at the files that these two programs open any more, or does again.
+pub fn set_defender_exclusion(on: bool) -> Result<()> {
+    let programs = readers()?.map(|program| format!("'{}'", program.replace('\'', "''"))).join(",");
+    let verb = if on { "Add" } else { "Remove" };
+    // Both in one command: Defender missed the second of two that came shortly after each other.
+    let command = format!("{verb}-MpPreference -ExclusionProcess {programs} -ErrorAction Stop");
+    quietly(Command::new("powershell").args(["-NoProfile", "-Command", &command]).creation_flags(CREATE_NO_WINDOW))?;
+    if defender_excluded() != on {
+        bail!("Windows Defender did not change its exclusions");
+    }
+    Ok(())
+}
+
+/// Only an administrator can see it.
+pub fn defender_excluded() -> bool {
+    let list = LOCAL_MACHINE.open(r"SOFTWARE\Microsoft\Windows Defender\Exclusions\Processes");
+    let (Ok(list), Ok(programs)) = (list, readers()) else { return false };
+    programs.iter().all(|program| list.get_type(program).is_ok())
+}
+
 /// An argument in quotes, the way Windows programs read it: backslashes are special only before a quote.
 fn quoted(arg: &str) -> String {
     let (mut line, mut backslashes) = (String::from("\""), 0);

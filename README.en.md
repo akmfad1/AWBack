@@ -22,7 +22,7 @@ Full backup of a Windows drive, or of some folders, into one WIM file while Wind
 
 The `dist` folder has everything: `AWBack-gui.exe` (the window), `AWBack.exe` (the command line) and the `wimlib` folder. The three
 must stay together. The installer `AWBack-setup.exe` puts them into `Program Files` and has an option for the tools of the [cloud copy](#cloud-copy).
-Uninstalling also removes the schedules of that installation; backup files, the log and the settings stay.
+Uninstalling also removes the schedules of that installation and its exclusion in Windows Defender; backup files, the log and the settings stay.
 
 ## The window
 
@@ -75,7 +75,7 @@ Makes the recovery disk, or the same system as an ISO file.
 
 ### Program settings
 
-The gear below the side column opens them; the button beside it changes between light and dark. They hold the language, the [cloud copy](#cloud-copy), opening next to the clock when you sign in, staying there when the window is closed, dark or light, text size, and when to warn.
+The gear below the side column opens them; the button beside it changes between light and dark. They hold the language, the [cloud copy](#cloud-copy), opening next to the clock when you sign in, staying there when the window is closed, the exclusion in Windows Defender, dark or light, text size, and when to warn.
 Scheduled backups are run by the Task Scheduler of Windows and do not need the program to be open; you only have to be signed in (a locked
 screen is fine).
 
@@ -141,7 +141,9 @@ versions and its schedule **for good**, and asks for the word `DELETE` first:
 - The whole file is checked after every backup (`--no-verify` skips this). An old version is deleted only after a successful check.
 - Deleting an old version does not free its space at once; `compact` does, and needs as much free space as the file itself meanwhile.
 - Every run reads all files, so that changes in open files (such as databases) are not missed. Windows Defender scans every file as it is read, which
-  takes most of the time; this is why the files of an SSD are opened ahead, eight at a time.
+  takes most of the time; this is why the files of an SSD are opened ahead.
+- “Program settings → General → Speed” tells Defender not to scan the files that AWBack and wimlib open, which makes the backup of a whole drive much
+  faster. It is off at first. Defender still scans a file when another program opens it, but not while AWBack backs it up or restores it.
 - The result of every run is written to `C:\ProgramData\AWBack\AWBack.log` and next to the backup file, so it is recorded even if the backup
   disk is not connected.
 - If a scheduled backup fails, the program shows a message; for failures in a row, once a day.

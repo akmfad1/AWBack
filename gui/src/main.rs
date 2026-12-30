@@ -209,6 +209,16 @@ fn set_open_at_logon(on: bool) -> Answer<()> {
     backup::set_open_at_logon(on).map_err(text)
 }
 
+#[tauri::command(async)]
+fn defender_excluded() -> bool {
+    backup::defender_excluded()
+}
+
+#[tauri::command(async)]
+fn set_defender_exclusion(on: bool) -> Answer<()> {
+    backup::set_defender_exclusion(on).map_err(text)
+}
+
 #[tauri::command]
 fn stay_after_close(app: State<App>, on: bool) {
     *app.stay.lock().unwrap() = on;
@@ -608,7 +618,8 @@ fn main() {
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             drives, backups, files, clouds, cloud_tools, cloud_copies, show_folder, open_repository, shutdown, opens_at_logon,
-            set_open_at_logon, stay_after_close, use_language, messages, show_message, close_message, start, cancel
+            set_open_at_logon, defender_excluded, set_defender_exclusion, stay_after_close, use_language, messages, show_message,
+            close_message, start, cancel
         ])
         .setup(|app| {
             add_tray(app)?;
