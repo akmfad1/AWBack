@@ -7,7 +7,7 @@ I-016). The whole drive C is backed up: 175.72 GB in 87 minutes, a little smalle
 build of 2026-12-29 23:43, the same code but still called 0.3.1.
 
 First:
-1. The user installs 0.3.2 (`dist\AWBack-setup.exe`; close the window first). Draft 517 and `docs/blog/awback-intro.md` still link 0.3.1.
+1. The user installs 0.3.2 (`dist\AWBack-setup.exe`; close the window first).
 2. The new file `E:\WinBackUP\AK1NUC-NUC2Win.wim` was not checked as a whole (the plan has no check at the end) and never restored. The user wants
    the check later (75 to 80 minutes, only reads).
 3. `E:\AWBack-test` and `C:\AWBack-e2e` (150 MB, the tests of 2026-12-30: e2e 24/24, folders 46/46) can be deleted.
@@ -42,6 +42,6 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · a3b5520 2026-12-30 0.3.2: switch for Windows Defender; files that are only online or can… · 2 uncommitted
-**Last log entry:** 2026-12-30 08:35 · main@a3b5520 · 0.3.2 released on GitHub
+**Git:** main · 2a77de0 2026-12-30 Notes: 0.3.2 released · 2 uncommitted
+**Last log entry:** 2026-12-30 08:47 · main@2a77de0 · Draft 517 on amirweb.me moved to 0.3.2
 <!-- auto:end -->
