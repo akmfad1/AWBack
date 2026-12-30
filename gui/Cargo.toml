@@ -1,6 +1,6 @@
 [package]
 name = "awback-gui"
-version = "0.3.2"
+version = "0.3.3"
 repository = "https://github.com/akmfad1/AWBack"
 edition = "2024"
 
