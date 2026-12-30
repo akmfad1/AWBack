@@ -2,12 +2,12 @@
 Updated: 2026-12-30 · by: Claude Opus 5.6
 
 ## Active task
-None. 0.3.2 is released on GitHub (2026-12-30): switch for Defender (D-036), files that are only online or cannot be read are left out (I-015,
+None. 0.3.3 is released on GitHub (2026-12-30): the check after every backup is off at first (D-037). 0.3.2, the same day: switch for Defender (D-036), files that are only online or cannot be read are left out (I-015,
 I-016). The whole drive C is backed up: 175.72 GB in 87 minutes, a little smaller and as fast as Acronis (N-038). 0.3.2 is
-installed on this computer. After it, not released: the check after every backup is off at first (D-037); built into `dist` with the installer, still called 0.3.2.
+installed on this computer.
 
 First:
-1. D-037 is committed, not released. With its release the draft 517 has to change: it says that every backup is checked.
+1. The user installs 0.3.3. Draft 517 and `docs/blog/awback-intro.md` still link 0.3.2 and say that every backup is checked, which is no longer so at first.
 2. The new file `E:\WinBackUP\AK1NUC-NUC2Win.wim` was not checked as a whole (the plan has no check at the end) and never restored. The user wants
    the check later (75 to 80 minutes, only reads).
 3. `E:\AWBack-test` and `C:\AWBack-e2e` (150 MB, the tests of 2026-12-30: e2e 24/24, folders 46/46) can be deleted, and `C:\AWBack-speed` (N-040).
@@ -41,6 +41,6 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 14d95f9 2026-12-30 Notes: the draft links 0.3.2 · 8 uncommitted
-**Last log entry:** 2026-12-30 09:07 · main@14d95f9 · Measured: opening files ahead on 16 threads also pays with the exclusion in Defender; kept
+**Git:** main · 14d2544 2026-12-30 0.3.3: the check of the file after every backup is off at first · 2 uncommitted
+**Last log entry:** 2026-12-30 09:16 · main@14d2544 · 0.3.3 released on GitHub
 <!-- auto:end -->
