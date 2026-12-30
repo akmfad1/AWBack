@@ -11,7 +11,8 @@ First:
    General, Speed); the user decides there whether they stay.
 2. The new file `E:\WinBackUP\AK1NUC-NUC2Win.wim` was not checked as a whole (the plan has no check at the end) and never restored. The user wants
    the check later (75 to 80 minutes, only reads).
-3. `test/e2e.ps1` and `test/e2e-folders.ps1` not run since the changes of 2026-12-29 (unit tests 21/21 again on 2026-12-30). `E:\AWBack-test` can be deleted.
+3. Ready for a release: on 2026-12-30 `test/e2e.ps1` 24/24 and `test/e2e-folders.ps1` 46/46 with the build in `dist` (cacd33e), unit tests 21/21.
+   Still to do: raise the version, build, installer, push, release (README of handoff). `E:\AWBack-test` and `C:\AWBack-e2e` (150 MB, these tests) can be deleted.
 
 ## Next steps
 1. Try in the real window: the switch for Defender, and the texts about files that could not be read; the uninstaller removes the exclusions.
@@ -33,8 +34,7 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 ## Untested / needs the user
 - Recovery disk: the new pages from a real USB stick, with the mouse, on a 4K screen, in English in WinPE, a damaged backup (must end on the
   failure page with nothing erased). `AWBack add-on`: the installer of Microsoft to its end; a computer without WinRE.
-- `test/e2e-folders.ps1` since N-024 (close the window first; afterwards the list N1, mypp, 45 must still be there):
-  needs an administrator.
+- After `test/e2e-folders.ps1` of 2026-12-30: the user has not yet confirmed that the list of the window is still there (N-024).
 - D-032 with a source on a hard disk.
 - Cloud: a real server, Google Drive, a file of hundreds of GB, a scheduled run that sends.
 - Window: cancel, schedule, shutdown after a backup, ISO; `--shutdown` for real; logon and lock triggers.
@@ -45,6 +45,6 @@ On request only: runs while nobody is signed in, delay of missed runs, all hidde
 
 <!-- auto:begin (handoff.py sync) -->
 **Open issues:** none
-**Git:** main · 21b25cf 2026-12-29 Notes: first complete backup of the whole drive C, unreadable files · 11 uncommitted
-**Last log entry:** 2026-12-29 23:43 · main@21b25cf · Switch for the exclusions in Windows Defender (D-036), tried on and off; I-016 committed
+**Git:** main · cacd33e 2026-12-30 Switch in the settings that keeps Windows Defender from scanning the … · 3 uncommitted
+**Last log entry:** 2026-12-30 08:32 · main@cacd33e · Both end-to-end tests passed with the build of cacd33e: e2e 24/24, folders 46/46
 <!-- auto:end -->

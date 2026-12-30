@@ -152,7 +152,7 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - 2026-12-29 09:57: opened from Windows, the installed window had an empty list; no backup file was lost. The list was only in %LOCALAPPDATA%\Packages\Claude_*\LocalCache\Local\ir.awback.gui, last written at 09:49:49, when e2e-folders.ps1 let AWBack-gui show its message
 - cause, not proven: programs started from the Claude app write new files of AppData there while they delete the old ones in the real folder; that message window opened the real list and did so
 - fix: outside the Claude app (its Terminal panel is outside), with the window closed, the folder 'Local Storage\leveldb' was copied back; the data before it is in %LOCALAPPDATA%\ir.awback.gui\leveldb-before-restore-100152
-- e2e-folders.ps1 now gives the window a folder of its own (LOCALAPPDATA and WEBVIEW2_USER_DATA_FOLDER); not run since
+- e2e-folders.ps1 now gives the window a folder of its own (LOCALAPPDATA and WEBVIEW2_USER_DATA_FOLDER); run so on 2026-12-30, 46/46
 - from the Claude app both folders look like one; look from the Terminal panel to see the real one
 - tags: gui, test, data
 
