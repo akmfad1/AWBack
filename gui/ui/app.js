@@ -8,7 +8,7 @@ const EVENTS = [["connect", t`وصل شدن دیسک`], ["logon", t`ورود ب�
 const ERASE_WORD = t`پاک شود`;
 
 const DRIVE_PLAN = {
-  drive: true, id: "C", source: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, keepFirst: false, maxGb: null, compact: false, cloud: [], verify: true,
+  drive: true, id: "C", source: "C", folders: [], to: "", exclude: [], keep: 3, keepDays: false, keepFirst: false, maxGb: null, compact: false, cloud: [], verify: false,
   repeat: "", times: ["20:00"], every: null, days: [], date: null, wake: true, on: [], before: "", after: "", last: "",
   compression: "normal", lowPriority: false, retry: 0, retryWait: 5, shutdown: false,
   quiet: "", // kind of the warning that was closed
@@ -746,6 +746,7 @@ function renderSpeed() {
 listen("job-end", async ({ payload: [ok, output] }) => {
   const { kind, request, after, cancelled, title } = job;
   const failure = onlyAfter(output) ?? JOBS[kind][2];
+  const success = kind === "backup" && !request.plan.verify ? t`پشتیبان گرفته شد.` : JOBS[kind][1];
   job = null;
   if (ok) after?.();
   if (cancelled && kind === "backup" && title === JOBS.send[0]) note(t`ارسال به ابر لغو شد. پشتیبان تازه گرفته شده و سر جایش است.`);
@@ -755,10 +756,10 @@ listen("job-end", async ({ payload: [ok, output] }) => {
     choose(null);
     note(JOBS[kind][1], "", [t`باز کردن پوشه`, () => invoke("show_folder", { path: request.to })]);
   } else if (kind === "delete") note(JOBS[kind][1], "", [t`آزاد کردن فضا`, () => start({ kind: "compact", image: request.image })]);
-  else note(JOBS[kind][1]);
+  else note(success);
   if ($("shutdown").checked && !cancelled) {
     invoke("shutdown", { on: true });
-    note(t`${ok ? JOBS[kind][1] : failure} رایانه یک دقیقه دیگر خاموش می‌شود.`, "", [t`خاموش نشود`, () => {
+    note(t`${ok ? success : failure} رایانه یک دقیقه دیگر خاموش می‌شود.`, "", [t`خاموش نشود`, () => {
       invoke("shutdown", { on: false });
       $("note").hidden = true;
     }]);

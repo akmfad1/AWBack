@@ -232,3 +232,10 @@ Format: `### D-NNN · date · title`, then decision / why / rejected.
 - rejected: setting it silently or at installation, since files in a backup are then not scanned while they are saved or restored; a command in the CLI (nobody asked)
 - tried 2026-12-29 with a copy in a temporary folder as administrator: on and off in 0.9 s each, the list afterwards as before; the page in the browser with made-up answers. Not tried: the switch in the real window, the uninstaller
 - tags: defender, performance, gui
+
+### D-037 · 2026-12-30 · In the window the check of the file after every backup is off at first
+- decision (the user, 2026-12-30): `verify` is false in DRIVE_PLAN of gui/ui/app.js; backups that are already set up keep their setting. The finished message says "checked" only when it was. The command line still checks unless --no-verify
+- why: the check takes most of the time of a run (N-025; 75 to 80 minutes for the whole drive C on E)
+- consequence: without the check, old backups are removed after a run that was not checked; the file is still checked before a restore
+- answers the open question of a weekly check (N-025): not built
+- tags: verify, performance, gui

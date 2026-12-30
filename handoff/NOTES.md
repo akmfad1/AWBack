@@ -266,3 +266,11 @@ Format: `### N-NNN · date · title`, then the fact and how to apply it.
 - cost: a run with such a file takes the first try, one reading of all files and a whole second try, every time, until the file is excluded in the plan (one folder or a drive) or repaired
 - test without administrator: File::lock on a second handle makes reading fail (unit test in vss.rs). In a snapshot locks are gone: make a placeholder without a provider with cldapi.dll (CfRegisterSyncRoot with hydration FULL and population ALWAYS_FULL, CfCreatePlaceholders); reading it in the snapshot gives c000cf0c as in I-015, and it is not in SyncRootManager, so online_only does not see it. CfUnregisterSyncRoot afterwards
 - tags: backup, wimlib, reliability, test
+
+### N-040 · 2026-12-30 · With both programs excluded in Defender, opening files ahead still helps: 41 % less time with small files, 25 % with larger ones
+- 2026-12-30, installed 0.3.2 against the same code without that step, both with the excluded wimlib-imagex.exe; folder on C to a new file on C (SSD), LZX:20, no check, a new snapshot for each run, order A B B A A B; seconds of wimlib
+- .rustup, 50,000 files, 3.7 GB: 15.5, 15.3, 15.9 ahead; 25.9, 27.1, 26.3 without. Microsoft Visual Studio, 15,500 files, 3.1 GB: 11.4, 12.5, 12.1 ahead; 16.5, 15.2, 16.4 without
+- costs 15 and 7 s of processor time in all; Defender 2 to 5 s in every run. Probable cause, not proven: 16 threads bring the first 64 KB of each file into memory, while wimlib alone reads one file after the other
+- on E (USB 2, 41 MB/s) less is gained: without the step the small files already came to 43 MB/s of output. Not measured there, nor 8 threads against 16
+- way of measuring: a copy of the program without the step, with a junction `wimlib` to the installed folder; needs an administrator
+- tags: performance, defender, vss, wimlib

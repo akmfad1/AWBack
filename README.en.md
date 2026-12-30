@@ -10,7 +10,7 @@ Full backup of a Windows drive, or of some folders, into one WIM file while Wind
 ## Features
 
 - Backs up a whole drive or several folders without interrupting your work.
-- All versions in one file; repeated data is stored only once, and the file is checked after every backup.
+- All versions in one file; repeated data is stored only once, and the file can be checked after every backup or at any time.
 - Schedules by day, week, month or every few hours, or when a disk is connected, you sign in, or the computer is locked.
 - Browse and search the files of any version, and restore a file or a folder.
 - A rescue USB disk or ISO file that brings the whole Windows back, to one drive or a new disk, and makes a backup when Windows does not start; with
@@ -138,7 +138,8 @@ versions and its schedule **for good**, and asks for the word `DELETE` first:
 ```
 
 - All versions are in one file, and repeated data is stored once. By default the last three versions are kept (`--keep`).
-- The whole file is checked after every backup (`--no-verify` skips this). An old version is deleted only after a successful check.
+- In the window, the check of the whole file after every backup is off at first; the settings of each backup turn it on. On the command line it is on,
+  and `--no-verify` skips it. With the check, an old version is deleted only after it succeeds. The file is also checked before a restore.
 - Deleting an old version does not free its space at once; `compact` does, and needs as much free space as the file itself meanwhile.
 - Every run reads all files, so that changes in open files (such as databases) are not missed. Windows Defender scans every file as it is read, which
   takes most of the time; this is why the files of an SSD are opened ahead.

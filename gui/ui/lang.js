@@ -126,6 +126,7 @@ const EN = {
   "این کار برگشت ندارد.{0}": "This cannot be undone.{0}",
   "در حال پشتیبان‌گیری": "Backing up",
   "پشتیبان گرفته و سلامتش بررسی شد.": "The backup was made and checked.",
+  "پشتیبان گرفته شد.": "The backup was made.",
   "پشتیبان گرفته نشد.": "The backup was not made.",
   "در حال بررسی سلامت": "Checking the backup",
   "فایل پشتیبان سالم است.": "The backup file is good.",
